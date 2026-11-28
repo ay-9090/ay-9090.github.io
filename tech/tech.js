@@ -17,6 +17,9 @@
     { id: 'sales', label: '매출', icon: '📊', title: '매출' }
   ];
   var MORE = { id: 'more', label: '더보기', icon: '☰', title: '더보기' };   // 맨 위 ☰ 버튼으로
+  var APPR = { id: 'appr', label: '승인함', icon: '✅', title: '승인함' };
+  /* 2026-11-29 관리자(사장님)는 에러코드 자리에 승인함 — 에러코드는 ☰ 안으로 */
+  function tabs() { return admin() ? TABS.map(function (t) { return t.id === 'err' ? APPR : t; }) : TABS; }
   var S = { tab: 'mine', home: null, busy: false, rk: '전체', start: false, sales: null, errQ: '', errR: null, errD: null, open: {},
     cq: '', cr: null, cd: null, ch: null, sp: 'month', sAll: null, sWho: '' };
   function admin() { return ls('ayt_role') === 'admin'; }
@@ -33,7 +36,7 @@
       return r;
     }).catch(function () { return { ok: false, error: '연결이 안 됐어요. 신호를 확인하고 다시 해 주세요.' }; });
   }
-  function logout() { ls('ayt_role', null); ls('ayt_key', null); ls('ayt_at', null); ls('ayt_name', null); showLogin(); }
+  function logout() { ls('ayt_ap', null); ls('ayt_role', null); ls('ayt_key', null); ls('ayt_at', null); ls('ayt_name', null); showLogin(); }
   function standalone() { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; }
   function isIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent); }
 
@@ -70,18 +73,19 @@
   function drawNav() {
     var n = $('nav'); n.hidden = false;
     var reqN = S.home ? S.home.reqs.length : 0;
-    n.innerHTML = TABS.map(function (t) {
+    n.innerHTML = tabs().map(function (t) {
       return '<button type="button" data-t="' + t.id + '" class="' + (S.tab === t.id ? 'on' : '') + '" aria-label="' + t.label + '"><b>' + t.icon + '</b>' + t.label +
-        (t.id === 'req' && reqN ? '<span class="dot">' + reqN + '</span>' : '') + '</button>';
+        (t.id === 'req' && reqN ? '<span class="dot">' + reqN + '</span>' : '') + (t.id === 'appr' && S.apN ? '<span class="dot">' + S.apN + '</span>' : '') + '</button>';
     }).join('');
     Array.prototype.forEach.call(n.querySelectorAll('button'), function (b) { b.onclick = function () { go(b.getAttribute('data-t')); }; });
   }
   function go(t) {
-    S.tab = t; var d = TABS.concat([MORE]).filter(function (x) { return x.id === t; })[0];
+    S.tab = t; var d = TABS.concat([MORE, APPR]).filter(function (x) { return x.id === t; })[0];
     if (t === 'sales' && !admin()) d = { title: '내 매출' };
     $('hdT').textContent = d.title; drawNav(); window.scrollTo(0, 0); draw();
     if ((t === 'mine' || t === 'req') && !S.busy) loadHome();
     if (t === 'sales') { if (admin() && !S.sWho) loadAll(); else loadSales(); }
+    if (t === 'appr') loadAppr();
   }
   function draw() {
     var m = $('main');
@@ -90,6 +94,7 @@
     else if (S.tab === 'sales') m.innerHTML = (admin() && !S.sWho) ? vAll() : vSales();
     else if (S.tab === 'cust') m.innerHTML = vCust();
     else if (S.tab === 'err') m.innerHTML = vErr();
+    else if (S.tab === 'appr') m.innerHTML = vAppr();
     else m.innerHTML = vMore();
     bind();
   }
@@ -271,6 +276,47 @@
       return '<button data-cu="' + i + '"><span>' + esc(c.name) + '<br><small>' + esc([c.phone, c.region, c.lastMachine].filter(Boolean).join(' · ')) + '</small></span><small>›</small></button>';
     }).join('') + '</div>';
   }
+  /* ───── 승인함 (사장님) — OwnerApp.gs. 승인 비밀번호 한 번 → 6시간 ───── */
+  function loadApprCount() { if (!admin()) return; post({ a: 'appr_count' }).then(function (r) { if (r.ok) { S.apN = r.n; drawNav(); } }); }
+  function loadAppr() {
+    if (!ls('ayt_ap')) { S.ap = { needPin: true }; draw(); return; }
+    S.ap = null; draw();
+    post({ a: 'appr_list', sess: ls('ayt_ap') }).then(function (r) {
+      if (r.needPin) { ls('ayt_ap', null); S.ap = { needPin: true }; }
+      else { S.ap = r; if (r.ok) { S.apN = (r.wait || []).length; drawNav(); } }
+      if (S.tab === 'appr') draw();
+    });
+  }
+  function vAppr() {
+    var r = S.ap;
+    if (r && r.needPin) return '<div class="card"><div class="t">🔒 승인 비밀번호</div><p class="s" style="margin:0">돈 · 확정이 바뀌는 일이라 한 번 더 확인해요. 이 폰에서 6시간 유지돼요.</p>' +
+      '<input class="in" id="apPin" type="password" inputmode="numeric" autocomplete="off" placeholder="승인 비밀번호"><button class="big" id="apGo">열기</button><div class="er" id="apEr"></div></div>';
+    if (!r) return '<div class="empty">불러오는 중...</div>';
+    if (!r.ok) return '<div class="empty">' + esc(r.error || '못 불러왔어요.') + '</div>';
+    var h = '';
+    if (!r.wait.length) h += '<div class="empty">승인 기다리는 일이 없어요. 👍</div>';
+    else h += '<h2>승인 기다림 (' + r.wait.length + ')</h2>' + r.wait.map(function (x) {
+      var pc = x.name === 'settle_apply';
+      return '<div class="card"><div class="row"><span class="t" style="font-size:16px">' + esc(x.label) + '</span><span class="s">' + esc(x.id) + '</span></div>' +
+        '<div class="s">' + esc(String(x.at).slice(5, 16)) + ' · ' + esc(x.agent) + '</div>' +
+        '<div class="m" style="white-space:pre-wrap;background:#f6f7f9;border-radius:10px;padding:10px">' + esc(x.desc) + '</div>' +
+        (pc ? '<a class="b" target="_blank" rel="noopener" href="' + API + '?app=agent&q=approve">정산서는 줄을 골라야 해요 — PC 승인 화면 열기</a>' :
+          '<div class="btns" style="grid-template-columns:1fr 1.4fr"><button class="b" data-apno="' + esc(x.id) + '" style="color:#b91c1c">거절</button><button class="b p" data-apok="' + esc(x.id) + '">승인</button></div>') + '</div>';
+    }).join('');
+    if (r.done && r.done.length) h += '<h3>최근 처리</h3><div class="mo"><div>' + r.done.slice(0, 10).map(function (x) {
+      return '<div class="it"><span class="n" style="color:' + (/실패/.test(x.state) ? '#b91c1c' : /거절/.test(x.state) ? '#5b616b' : '#15803d') + '">' + esc(x.state) + '</span>' + esc(x.label) + '<br><span class="s">' + esc(String(x.desc).split('\n')[0].slice(0, 50)) + '</span></div>';
+    }).join('') + '</div></div>';
+    return h;
+  }
+  function apDo(id, yes) {
+    if (!confirm(yes ? id + ' 승인해서 실행할까요?' : id + ' 거절할까요?')) return;
+    toast(yes ? '실행하는 중...' : '거절하는 중...');
+    post({ a: 'appr_do', sess: ls('ayt_ap'), id: id, yes: yes }).then(function (r) {
+      if (r.needPin) { ls('ayt_ap', null); }
+      toast(r.ok ? (yes ? '승인 · 완료 ' + (r.msg || '') : '거절했어요.') : ('실패: ' + (r.error || '')));
+      loadAppr();
+    });
+  }
   /* ───── 에러코드 ───── */
   function vErr() {
     var h = '<label class="s" for="eq">에러코드 · 증상 (예: E01, 시동, 유압)</label><div class="row"><input class="in" id="eq" value="' + esc(S.errQ) + '" autocomplete="off"><button class="b p" id="eGo" style="min-width:76px;min-height:52px">찾기</button></div>';
@@ -300,12 +346,12 @@
   function vMore() {
     return '<div class="list">' +
       '<button id="pushOn"><span>🔔 알림 켜기 · 시험</span><small>' + esc(pushState()) + ' ›</small></button>' +
-      '<a target="_blank" rel="noopener" href="' + OLD + '"><span>고객 찾기 · 지난 수리</span><small>통합앱 ›</small></a>' +
+      (admin() ? '<button id="toErr"><span>⚠️ 에러코드</span><small>›</small></button>' : '') +
       '<a target="_blank" rel="noopener" href="' + OLD + '"><span>해결 기록 남기기</span><small>통합앱 ›</small></a>' +
       '<a target="_blank" rel="noopener" href="' + OLD + '?go=quote"><span>견적 쓰기</span><small>통합앱 ›</small></a>' +
       '<button id="out"><span>로그아웃</span><small>이 폰에서 지우기 ›</small></button></div>' +
       (isIOS() && !standalone() ? '<div class="note">아이폰은 <b>공유 버튼 → 「홈 화면에 추가」</b> 한 뒤, 홈 화면의 「얀마기사」 아이콘으로 열어야 알림이 와요.</div>' : '') +
-      '<p class="s">' + esc(ls('ayt_name')) + ' 기사님 · 로그인 ' + new Date(Number(ls('ayt_at')) || Date.now()).toLocaleDateString('ko-KR') + '</p>';
+      '<p class="s">' + esc(ls('ayt_name')) + (admin() ? ' 님 (관리자)' : ' 기사님') + ' · 로그인 ' + new Date(Number(ls('ayt_at')) || Date.now()).toLocaleDateString('ko-KR') + '</p>';
   }
 
   /* ───── 알림 (Firebase) ───── */
@@ -387,6 +433,17 @@
         post({ a: 'seller_set', qid: v[0], name: v[1] }).then(function (r) { toast(r.ok ? '정했어요.' : (r.error || '못 정했어요.')); S.sAll = null; draw(); loadAll(); });
       };
     });
+    var ag = $('apGo'); if (ag) ag.onclick = function () {
+      $('apEr').textContent = ''; ag.disabled = true;
+      post({ a: 'appr_unlock', pin: $('apPin').value }).then(function (r) {
+        ag.disabled = false;
+        if (!r.ok) { $('apEr').textContent = r.error || '비밀번호가 틀렸어요.'; return; }
+        ls('ayt_ap', r.sess); loadAppr();
+      });
+    };
+    Array.prototype.forEach.call(m.querySelectorAll('[data-apok]'), function (b) { b.onclick = function () { apDo(b.getAttribute('data-apok'), true); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-apno]'), function (b) { b.onclick = function () { apDo(b.getAttribute('data-apno'), false); }; });
+    var te = $('toErr'); if (te) te.onclick = function () { go('err'); };
     var sb2 = $('sBack'); if (sb2) sb2.onclick = function () { S.sWho = ''; draw(); };
     var sm = $('sMine'); if (sm) sm.onclick = function () { S.sWho = ls('ayt_name'); S.sales = null; draw(); loadSales(); };
     Array.prototype.forEach.call(m.querySelectorAll('[data-rk]'), function (b) { b.onclick = function () { S.rk = b.getAttribute('data-rk'); draw(); }; });
@@ -415,9 +472,11 @@
     $('hdN').textContent = ls('ayt_name') + (admin() ? ' 님' : ' 기사님');
     $('hdM').hidden = false; $('hdM').onclick = function () { go('more'); };
     var t = (location.hash || '').replace('#', '');
-    go(TABS.some(function (x) { return x.id === t; }) ? t : 'mine');
+    go(tabs().concat([MORE]).some(function (x) { return x.id === t; }) ? t : 'mine');
+    loadApprCount();
+    if (!S.hc) { S.hc = true; window.addEventListener('hashchange', function () { var h = (location.hash || '').replace('#', ''); if (h && ls('ayt_key')) go(h === 'appr' && !admin() ? 'mine' : h); }); }
     pushRefresh();
-    if (!S.vis) { S.vis = true; document.addEventListener('visibilitychange', function () { if (!document.hidden && ls('ayt_key')) loadHome(); }); }
+    if (!S.vis) { S.vis = true; document.addEventListener('visibilitychange', function () { if (!document.hidden && ls('ayt_key')) { loadHome(); loadApprCount(); if (S.tab === 'appr') loadAppr(); } }); }
   }
   start();
 })();
