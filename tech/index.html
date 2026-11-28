@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#b91c1c">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="얀마기사">
+<title>안동얀마 기사앱</title>
+<link rel="manifest" href="/tech/manifest.webmanifest">
+<link rel="icon" href="/tech/icon-192.png">
+<link rel="apple-touch-icon" href="/tech/icon-192.png">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:#f2f3f5;color:#1f2328;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;font-size:16px;-webkit-text-size-adjust:100%}
+button,input{font-family:inherit;font-size:inherit}
+.app{max-width:520px;margin:0 auto;min-height:100%;display:flex;flex-direction:column}
+.hd{position:sticky;top:0;z-index:5;background:#b91c1c;color:#fff;padding:calc(12px + env(safe-area-inset-top)) 18px 12px;display:flex;justify-content:space-between;align-items:center}
+.hd h1{margin:0;font-size:18px}
+.hd span{font-size:14px}
+main{flex:1;padding:16px 14px 110px;display:flex;flex-direction:column;gap:12px}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:5;background:#fff;border-top:1px solid #d5d8dd;display:grid;grid-template-columns:repeat(5,1fr);padding:4px 4px calc(8px + env(safe-area-inset-bottom));max-width:520px;margin:0 auto}
+nav button{min-height:56px;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:13px;color:#5b616b;font-weight:500;position:relative}
+nav button b{font-size:20px;font-weight:400}
+nav button.on{color:#b91c1c;font-weight:700}
+nav .dot{position:absolute;top:6px;right:22%;min-width:18px;height:18px;border-radius:9px;background:#b91c1c;color:#fff;font-size:11px;line-height:18px;font-weight:700;padding:0 5px}
+.card{background:#fff;border:1px solid #d5d8dd;border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.t{font-size:17px;font-weight:700}
+.s{font-size:14px;color:#5b616b;line-height:1.5}
+.m{font-size:15px;color:#3d434b;line-height:1.5}
+.tag{font-size:13px;font-weight:700;border-radius:6px;padding:2px 8px;white-space:nowrap}
+.k-출장{color:#b91c1c;background:#fee2e2}.k-입고{color:#1d4ed8;background:#dbeafe}.k-중고{color:#4b515a;background:#e5e7eb}
+.st-수리중{color:#1d4ed8;background:#dbeafe}.st-접수{color:#78350f;background:#fef3c7}.st-검토{color:#4b515a;background:#e5e7eb}
+.btns{display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:8px}
+.b{min-height:46px;border:1px solid #d5d8dd;border-radius:10px;background:#fff;font-size:15px;font-weight:700;color:#1d4ed8;text-decoration:none;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.b.p{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.b.r{background:#b91c1c;border-color:#b91c1c;color:#fff}
+.b:disabled{opacity:.5}
+.big{min-height:60px;border:0;border-radius:14px;background:#b91c1c;color:#fff;font-size:18px;font-weight:700;width:100%}
+.kinds{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.kinds a{min-height:74px;border:1px solid #d5d8dd;border-radius:12px;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-decoration:none;color:#1f2328;font-weight:700}
+.kinds a small{font-size:12px;color:#5b616b;font-weight:400}
+h2{font-size:18px;margin:6px 2px 0}
+h3{font-size:15px;margin:4px 2px 0;color:#5b616b}
+.chips{display:flex;gap:8px}
+.chip{min-height:40px;padding:0 16px;border-radius:20px;border:1px solid #d5d8dd;background:#fff;font-weight:700;color:#3d434b;font-size:14px}
+.chip.on{background:#b91c1c;border-color:#b91c1c;color:#fff}
+.in{width:100%;min-height:52px;border:1px solid #c9ccd1;border-radius:12px;padding:0 14px;font-size:18px;background:#fff}
+.er{color:#b91c1c;font-weight:700;font-size:14px;min-height:20px}
+.empty{text-align:center;color:#5b616b;padding:28px 10px;font-size:15px}
+.tot b{font-size:28px;color:#b91c1c}
+.mo>button{width:100%;min-height:54px;border:0;background:#fff;display:flex;justify-content:space-between;align-items:center;padding:0 16px;font-size:16px;font-weight:700;border-radius:12px}
+.mo{border:1px solid #e3e5e8;border-radius:12px;overflow:hidden;background:#fff}
+.mo>button em{font-style:normal;color:#b91c1c}
+.it{padding:9px 16px;border-top:1px solid #eef0f2;font-size:14px;line-height:1.5}
+.it .n{float:right;font-weight:700}
+.list a,.list button{background:#fff;border:1px solid #d5d8dd;border-radius:14px;min-height:58px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-size:16px;font-weight:700;color:#1f2328;text-decoration:none;width:100%;text-align:left}
+.list{display:flex;flex-direction:column;gap:8px}
+.list small{font-size:14px;color:#5b616b;font-weight:400}
+.note{background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.6}
+.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#1f2328;color:#fff;padding:12px 16px;border-radius:12px;font-size:15px;max-width:90%;z-index:9;display:none}
+.login{padding:28px 18px;display:flex;flex-direction:column;gap:12px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="hd"><h1 id="hdT">안동얀마 기사앱</h1><span id="hdN"></span></div>
+  <main id="main"><div class="empty">불러오는 중...</div></main>
+  <nav id="nav" hidden></nav>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
+<script src="/tech/tech.js?v=1"></script>
+</body>
+</html>
