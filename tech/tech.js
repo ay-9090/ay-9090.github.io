@@ -191,7 +191,7 @@
     if (!r.ok) return back + '<div class="empty">' + esc(r.error || '못 불러왔어요.') + '</div>';
     if (admin()) back += '<h2>' + esc(r.name) + '</h2>';
     var rule = '<p class="s" style="margin:0">수리완료한 날 기준 · 공임 100% + 부품 10% · 할인하면 받은 돈만큼 · 같이 가면 나눠서</p>';
-    if (!r.rows.length) return back + rule + '<div class="empty">아직 수리완료한 건이 없어요.</div>';
+    if (!r.rows.length) return back + rule + '<div class="empty">아직 수리완료한 건이 없어요.</div>' + vSell(r.sell);
     var ym = (r.months[0] || {}).ym, t = r.total;
     var h = back + '<div class="card tot"><span class="s">전체 인정 매출</span><b>' + won(t.credit) + '원</b><span class="s">' + t.count + '건 · 공임 ' + won(t.labor) + ' · 부품 ' + won(t.parts) + ' × 10%</span></div>' + rule;
     r.months.forEach(function (m, i) {
@@ -202,6 +202,13 @@
       });
       h += '</div></div>';
     });
+    return h + vSell(r.sell);
+  }
+  /* ───── 판매 수수료 (제품 판매 · 3%) ───── */
+  function vSell(x) {
+    if (!x) return '';
+    var h = '<h2>판매 수수료</h2><div class="card"><div class="row"><span class="s">(실판매가 − 중고 인수액) × 3% · 11/29 판매부터</span></div><b style="font-size:22px;color:#b91c1c">' + won(x.fee) + '원</b><span class="s">' + x.count + '대</span></div>';
+    if (x.rows && x.rows.length) h += '<div class="mo"><div>' + x.rows.map(function (y) { return '<div class="it"><span class="n">' + won(y.fee) + '</span>' + esc(y.day.slice(5)) + ' ' + esc(y.cust) + ' <span class="s">' + esc(y.model) + ' · 기준 ' + won(y.base) + '</span></div>'; }).join('') + '</div></div>';
     return h;
   }
   /* ───── 관리자 — 기사별 합계 ───── */
@@ -219,10 +226,16 @@
     var r = S.sAll;
     if (!r) return h + '<div class="empty">불러오는 중...</div>';
     if (!r.ok) return h + '<div class="empty">' + esc(r.error) + '</div>';
-    h += '<div class="card tot"><span class="s">기사 전체 인정 매출</span><b>' + won(r.sum) + '원</b><span class="s">공임 100% + 부품 10% · 같이 간 건은 나눠서</span></div>';
+    h += '<div class="card tot"><span class="s">기사 전체 수리 인정 매출</span><b>' + won(r.sum) + '원</b><span class="s">공임 100% + 부품 10% · 같이 간 건은 나눠서' + (r.feeSum ? ' · 판매 수수료 ' + won(r.feeSum) + '원 따로' : '') + '</span></div>';
+    if (r.none && r.none.length) {
+      h += '<div class="note"><b>⚠ 판매 담당을 안 정한 판매 ' + r.none.length + '건</b> — 담당을 눌러 주세요 (수수료 3%)</div>' + r.none.map(function (x) {
+        return '<div class="card"><div class="t" style="font-size:16px">' + esc(x.cust) + ' <span class="s">' + esc(x.model) + ' · ' + esc(x.day.slice(5)) + '</span></div><div class="s">수수료 ' + won(x.fee) + '원 (기준 ' + won(x.base) + ')</div><div class="chips" style="flex-wrap:wrap">' +
+          (r.names || []).map(function (n) { return '<button class="chip" data-sell="' + esc(x.qid) + '|' + esc(n) + '">' + esc(n) + '</button>'; }).join('') + '</div></div>';
+      }).join('');
+    }
     if (!r.list.length) return h + '<div class="empty">이 기간에 수리완료한 건이 없어요.</div>';
     h += '<div class="list">' + r.list.map(function (m) {
-      return '<button data-who="' + esc(m.name) + '"><span>' + esc(m.name) + '<br><small>' + m.count + '건 · 공임 ' + won(m.labor) + ' · 부품 ' + won(m.parts) + '</small></span><span style="color:#b91c1c">' + won(m.credit) + ' ›</span></button>';
+      return '<button data-who="' + esc(m.name) + '"><span>' + esc(m.name) + (m.unknown ? ' <b style="color:#b91c1c">⚠ 명단에 없는 이름 (오타?)</b>' : '') + '<br><small>' + m.count + '건 · 공임 ' + won(m.labor) + ' · 부품 ' + won(m.parts) + (m.fee ? ' · 판매 ' + m.feeN + '대 수수료 ' + won(m.fee) : '') + '</small></span><span style="color:#b91c1c">' + won(m.credit + (m.fee || 0)) + ' ›</span></button>';
     }).join('') + '</div>';
     return h + '<p class="s" style="text-align:center">이름을 누르면 그 기사님 월별 · 건별 내역이 나와요.</p>';
   }
@@ -366,6 +379,14 @@
     });
     Array.prototype.forEach.call(m.querySelectorAll('[data-sp]'), function (b) { b.onclick = function () { S.sp = b.getAttribute('data-sp'); S.sAll = null; draw(); loadAll(); }; });
     Array.prototype.forEach.call(m.querySelectorAll('[data-who]'), function (b) { b.onclick = function () { S.sWho = b.getAttribute('data-who'); S.sales = null; draw(); loadSales(); window.scrollTo(0, 0); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-sell]'), function (b) {
+      b.onclick = function () {
+        var v = b.getAttribute('data-sell').split('|');
+        if (!confirm(v[1] + ' 님을 판매 담당으로 정할까요?')) return;
+        b.disabled = true;
+        post({ a: 'seller_set', qid: v[0], name: v[1] }).then(function (r) { toast(r.ok ? '정했어요.' : (r.error || '못 정했어요.')); S.sAll = null; draw(); loadAll(); });
+      };
+    });
     var sb2 = $('sBack'); if (sb2) sb2.onclick = function () { S.sWho = ''; draw(); };
     var sm = $('sMine'); if (sm) sm.onclick = function () { S.sWho = ls('ayt_name'); S.sales = null; draw(); loadSales(); };
     Array.prototype.forEach.call(m.querySelectorAll('[data-rk]'), function (b) { b.onclick = function () { S.rk = b.getAttribute('data-rk'); draw(); }; });
