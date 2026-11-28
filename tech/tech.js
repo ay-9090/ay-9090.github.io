@@ -1,0 +1,296 @@
+/* 안동얀마 기사앱 (2026-11-29) — 서버: 통합앱 TechApp.gs (POST {app:'tech'}) · 알림: Firebase (TechPush.gs)
+   아래 메뉴: 내 일 · 수리 요청 · 내 매출 · 에러코드 · 더보기 (시안 8번)
+   수리 입력 · 부품 · 서명은 지금 쓰는 통합앱 화면을 그대로 연다 */
+(function () {
+  'use strict';
+  var API = 'https://script.google.com/macros/s/AKfycbzqba8hKPS6CQFwZhgsP9z9tAmQT9g5W6Actuaok_hBUyUeFrdknsGMENH8WPg4E_yY/exec';
+  var OLD = API;   // 수리 입력 · 서명 — 지금 쓰는 통합앱 화면
+  var VAPID = 'BAsTViDplvmy3dXrkRcFz0UVS7WuE42HSXnXCNR8Y3APe2QluvkTvfchtySMYAtVxxXUWG52gIt7knHFQrKYtjI';
+  var FB = { apiKey: 'AIzaSyCe9DETXB4cLEwpI_2KsQ_21QRTky4-on4', authDomain: 'andong-yanmar.firebaseapp.com', projectId: 'andong-yanmar',
+    storageBucket: 'andong-yanmar.firebasestorage.app', messagingSenderId: '1079503655490', appId: '1:1079503655490:web:e25927717bbbf2df6dd3db' };
+  var DAYS30 = 30 * 86400000;
+  var TABS = [
+    { id: 'mine', label: '내 일', icon: '🚚', title: '내 일' },
+    { id: 'req', label: '수리 요청', icon: '🔔', title: '수리 요청' },
+    { id: 'sales', label: '내 매출', icon: '📊', title: '내 매출' },
+    { id: 'err', label: '에러코드', icon: '⚠️', title: '에러코드' },
+    { id: 'more', label: '더보기', icon: '☰', title: '더보기' }
+  ];
+  var S = { tab: 'mine', home: null, busy: false, rk: '전체', start: false, sales: null, errQ: '', errR: null, errD: null };
+
+  function $(id) { return document.getElementById(id); }
+  function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k) || ''; if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return ''; } }
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function won(v) { return Math.round(Number(v) || 0).toLocaleString('ko-KR'); }
+  function toast(t) { var e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(function () { e.style.display = 'none'; }, 3200); }
+  function post(body) {
+    body.app = 'tech'; if (!body.key && ls('ayt_key')) body.key = ls('ayt_key');
+    return fetch(API, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.json(); }).then(function (r) {
+      if (r && r.badKey) { logout(); }
+      return r;
+    }).catch(function () { return { ok: false, error: '연결이 안 됐어요. 신호를 확인하고 다시 해 주세요.' }; });
+  }
+  function logout() { ls('ayt_key', null); ls('ayt_at', null); ls('ayt_name', null); showLogin(); }
+  function standalone() { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; }
+  function isIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent); }
+
+  /* ───── 로그인 (휴대폰 번호 → 문자 6자리) ───── */
+  function showLogin(msg) {
+    $('nav').hidden = true; $('hdT').textContent = '안동얀마 기사앱'; $('hdN').textContent = '';
+    $('main').innerHTML = '<div class="login"><h2>📱 휴대폰 번호로 로그인</h2>' +
+      '<p class="s">내 번호를 넣고, 문자로 온 숫자 6자리를 넣으면 끝이에요. 30일 동안 다시 안 물어요.</p>' +
+      '<label class="s" for="ph">휴대폰 번호</label><input class="in" id="ph" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000">' +
+      '<button class="big" id="send">인증번호 받기</button>' +
+      '<div id="codeBox" hidden><label class="s" for="code">문자로 온 숫자 6자리</label><input class="in" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"></div>' +
+      '<div class="er" id="er">' + esc(msg || '') + '</div></div>';
+    $('send').onclick = function () {
+      var b = this; b.disabled = true; $('er').textContent = '';
+      post({ a: 'send', phone: $('ph').value }).then(function (r) {
+        b.disabled = false;
+        if (!r.ok) { $('er').textContent = r.error || '문자를 못 보냈어요.'; return; }
+        $('codeBox').hidden = false; b.textContent = '다시 받기'; $('code').focus();
+      });
+    };
+    $('code').addEventListener('input', function () {
+      var v = this.value.replace(/\D/g, ''); if (v.length !== 6 || S.busy) return;
+      S.busy = true; $('er').textContent = '확인하는 중...';
+      post({ a: 'verify', phone: $('ph').value, code: v }).then(function (r) {
+        S.busy = false;
+        if (!r.ok) { $('er').textContent = r.error || '인증번호가 맞지 않아요.'; return; }
+        ls('ayt_key', r.key); ls('ayt_at', String(Date.now())); ls('ayt_name', r.name);
+        start();
+      });
+    });
+  }
+
+  /* ───── 틀 ───── */
+  function drawNav() {
+    var n = $('nav'); n.hidden = false;
+    var reqN = S.home ? S.home.reqs.length : 0;
+    n.innerHTML = TABS.map(function (t) {
+      return '<button type="button" data-t="' + t.id + '" class="' + (S.tab === t.id ? 'on' : '') + '" aria-label="' + t.label + '"><b>' + t.icon + '</b>' + t.label +
+        (t.id === 'req' && reqN ? '<span class="dot">' + reqN + '</span>' : '') + '</button>';
+    }).join('');
+    Array.prototype.forEach.call(n.querySelectorAll('button'), function (b) { b.onclick = function () { go(b.getAttribute('data-t')); }; });
+  }
+  function go(t) {
+    S.tab = t; var d = TABS.filter(function (x) { return x.id === t; })[0];
+    $('hdT').textContent = d.title; drawNav(); window.scrollTo(0, 0); draw();
+    if ((t === 'mine' || t === 'req') && !S.busy) loadHome();
+    if (t === 'sales') loadSales();
+  }
+  function draw() {
+    var m = $('main');
+    if (S.tab === 'mine') m.innerHTML = vMine();
+    else if (S.tab === 'req') m.innerHTML = vReq();
+    else if (S.tab === 'sales') m.innerHTML = vSales();
+    else if (S.tab === 'err') m.innerHTML = vErr();
+    else m.innerHTML = vMore();
+    bind();
+  }
+
+  /* ───── 내 일 ───── */
+  function card(x, mode) {
+    var st = x.review ? '<span class="tag st-검토">경리 확인 중</span>' : '<span class="tag st-' + esc(x.state) + '">' + esc(x.state === '접수' ? '예정' : x.state) + '</span>';
+    var when = [x.date ? x.date.slice(5).replace('-', '/') : '', x.time].filter(Boolean).join(' ');
+    var h = '<div class="card"><div class="row"><span class="t"><span class="tag k-' + esc(x.type) + '">' + esc(x.type) + '</span> ' + esc(x.customer || '(이름 없음)') + '</span>' + (mode === 'req' ? '' : st) + '</div>' +
+      '<div class="m">' + esc([x.machine, x.repair || x.memo].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="s">' + esc([when, x.region].filter(Boolean).join(' · ')) + (x.overdue ? ' · <b style="color:#b91c1c">날짜 지남</b>' : '') + (x.engineer && mode !== 'req' && x.engineer.indexOf(',') >= 0 ? ' · ' + esc(x.engineer) : '') + '</div>';
+    if (mode === 'req') {
+      h += '<button class="b r" data-pick="' + x.row + '|' + esc(x.rk) + '">' + (x.type === '입고' ? '내가 맡을게요' : '내가 갈게요') + '</button>';
+    } else {
+      h += '<div class="btns">' +
+        (x.phone ? '<a class="b" href="tel:' + esc(x.phone) + '">📞 전화</a>' : '<span></span>') +
+        (x.region && x.type === '출장' ? '<a class="b" target="_blank" rel="noopener" href="https://map.naver.com/p/search/' + encodeURIComponent(x.region) + '">🗺 길찾기</a>' : '<span></span>') +
+        (x.review ? '<span></span>' : '<a class="b p" target="_blank" rel="noopener" href="' + OLD + '">수리 입력</a>') + '</div>';
+      if (!x.review && x.state === '수리중') h += '<button class="b" style="min-height:40px;font-size:14px;color:#5b616b" data-unpick="' + x.row + '|' + esc(x.rk) + '">맡기 취소 (경리부로 돌려보내기)</button>';
+    }
+    return h + '</div>';
+  }
+  function vMine() {
+    var h = '<button class="big" id="startBtn">＋ 수리 시작</button>';
+    if (S.start) h += '<div class="kinds"><a target="_blank" rel="noopener" href="' + OLD + '">출장<small>손님 현장</small></a><a target="_blank" rel="noopener" href="' + OLD + '">입고<small>공장 · 방문수리</small></a><a target="_blank" rel="noopener" href="' + OLD + '">중고<small>우리 중고 정비</small></a></div>' +
+      '<p class="s" style="margin:0">지금은 통합앱 수리 화면이 열려요 — 거기서 출장 · 입고 · 중고를 골라 주세요.</p>';
+    h += pushNote();
+    if (!S.home) return h + '<div class="empty">불러오는 중...</div>';
+    var today = S.home.today, a = [], b = [], c = [], d = [];
+    S.home.mine.forEach(function (x) {
+      if (x.review) d.push(x);
+      else if (x.date && x.date > today) c.push(x);
+      else if (x.state === '수리중' && x.date && x.date < today) b.push(x);
+      else a.push(x);
+    });
+    if (!S.home.mine.length) return h + '<div class="empty">맡은 일이 없어요.<br>「수리 요청」 탭에서 맡을 수 있어요.</div>';
+    if (a.length) h += '<h2>오늘 (' + a.length + ')</h2>' + a.map(card).join('');
+    if (b.length) h += '<h2>밀린 일 (' + b.length + ')</h2>' + b.map(card).join('');
+    if (c.length) h += '<h2>예정 (' + c.length + ')</h2>' + c.map(card).join('');
+    if (d.length) h += '<h3>끝냄 · 경리 확인 중 (' + d.length + ')</h3>' + d.map(card).join('');
+    return h;
+  }
+  /* ───── 수리 요청 ───── */
+  function vReq() {
+    var h = '<div class="chips">' + ['전체', '출장', '입고'].map(function (k) { return '<button class="chip' + (S.rk === k ? ' on' : '') + '" data-rk="' + k + '">' + k + '</button>'; }).join('') + '</div>' +
+      '<p class="s" style="margin:0">아무도 안 맡은 건이에요. 먼저 누른 기사님이 맡아요.</p>';
+    if (!S.home) return h + '<div class="empty">불러오는 중...</div>';
+    var list = S.home.reqs.filter(function (x) { return S.rk === '전체' || x.type === S.rk; });
+    if (!list.length) return h + '<div class="empty">지금은 수리 요청이 없어요.</div>';
+    return h + list.map(function (x) { return card(x, 'req'); }).join('');
+  }
+  function loadHome() {
+    S.busy = true;
+    post({ a: 'home' }).then(function (r) {
+      S.busy = false;
+      if (!r.ok) { if (!r.badKey) toast(r.error || '못 불러왔어요.'); return; }
+      S.home = r; $('hdN').textContent = r.name + ' 기사님'; drawNav();
+      if (S.tab === 'mine' || S.tab === 'req') draw();
+    });
+  }
+  /* ───── 내 매출 ───── */
+  function loadSales() {
+    post({ a: 'sales' }).then(function (r) { S.sales = r; if (S.tab === 'sales') draw(); });
+  }
+  function vSales() {
+    var r = S.sales;
+    if (!r) return '<div class="empty">불러오는 중...</div>';
+    if (!r.ok) return '<div class="empty">' + esc(r.error || '못 불러왔어요.') + '</div>';
+    var rule = '<p class="s" style="margin:0">수리완료한 날 기준 · 공임 100% + 부품 10% · 할인하면 받은 돈만큼 · 같이 가면 나눠서</p>';
+    if (!r.rows.length) return rule + '<div class="empty">아직 수리완료한 건이 없어요.</div>';
+    var ym = (r.months[0] || {}).ym, t = r.total;
+    var h = '<div class="card tot"><span class="s">전체 인정 매출</span><b>' + won(t.credit) + '원</b><span class="s">' + t.count + '건 · 공임 ' + won(t.labor) + ' · 부품 ' + won(t.parts) + ' × 10%</span></div>' + rule;
+    r.months.forEach(function (m, i) {
+      h += '<div class="mo"><button data-mo="' + i + '"><span>' + esc(m.ym.replace('-', '년 ')) + (m.ym.length === 7 ? '월' : '') + ' <small class="s">' + m.count + '건</small></span><em>' + won(m.credit) + '원</em></button><div' + (m.ym === ym ? '' : ' hidden') + '>';
+      r.rows.forEach(function (x) {
+        if ((x.day.slice(0, 7) || '날짜없음') !== m.ym) return;
+        h += '<div class="it"><span class="n">' + won(x.credit) + '</span>' + esc(x.day.slice(5)) + ' ' + esc(x.customer) + ' <span class="s">' + esc(x.machine) + '</span><br><span class="s">공임 ' + won(x.labor) + ' + 부품 ' + won(x.parts) + '×10%' + (x.n > 1 ? ' · ' + esc(x.with) + '님과 ' + x.n + '명' : '') + '</span></div>';
+      });
+      h += '</div></div>';
+    });
+    return h;
+  }
+  /* ───── 에러코드 ───── */
+  function vErr() {
+    var h = '<label class="s" for="eq">에러코드 · 증상 (예: E01, 시동, 유압)</label><div class="row"><input class="in" id="eq" value="' + esc(S.errQ) + '" autocomplete="off"><button class="b p" id="eGo" style="min-width:76px;min-height:52px">찾기</button></div>';
+    if (S.errD) {
+      var d = S.errD;
+      if (!d.ok) return h + '<div class="empty">' + esc(d.error) + '</div>';
+      var it = d.item;
+      h += '<button class="b" id="eBack" style="min-height:40px">← 목록으로</button><div class="card"><div class="t">' + esc(it.code) + ' <span class="s">' + esc(it.maker + ' · ' + it.kind) + '</span></div>' +
+        (it.cause ? '<div class="m"><b>원인</b> ' + esc(it.cause) + '</div>' : '') + (it.symptom ? '<div class="m"><b>증상</b> ' + esc(it.symptom) + '</div>' : '') + (it.action ? '<div class="m"><b>조치</b> ' + esc(it.action) + '</div>' : '') +
+        '<div class="s">' + esc(it.book + (it.page ? ' · ' + it.page : '')) + '</div></div>';
+      if (d.repairs && d.repairs.length) h += '<h3>우리 지난 수리</h3>' + d.repairs.slice(0, 5).map(function (x) { return '<div class="card"><div class="s">' + esc((x.date || '') + ' ' + (x.engineer || '')) + '</div><div class="m">' + esc(x.repair || x.text || '') + '</div></div>'; }).join('');
+      return h;
+    }
+    var r = S.errR;
+    if (!r) return h + '<p class="s">책(얀마 TTS · 대동 매뉴얼)과 우리 해결 기록에서 찾아요.</p>';
+    if (r.busy) return h + '<div class="empty">찾는 중...</div>';
+    if (!r.ok) return h + '<div class="empty">' + esc(r.error) + '</div>';
+    if (!r.items.length) return h + '<div class="empty">못 찾았어요. 다른 글자로 찾아 보세요.</div>';
+    return h + '<div class="list">' + r.items.map(function (it) { return '<button data-ec="' + it.id + '"><span>' + esc(it.code) + (it.memo ? ' 💡' + it.memo : '') + '<br><small>' + esc((it.cause || it.symptom || '').slice(0, 40)) + '</small></span><small>' + esc(it.maker) + ' ›</small></button>'; }).join('') + '</div>';
+  }
+  function errFind() {
+    S.errQ = $('eq').value.trim(); if (S.errQ.length < 2) { toast('두 글자 이상 넣어 주세요.'); return; }
+    S.errD = null; S.errR = { busy: true }; draw();
+    post({ a: 'err', q: S.errQ }).then(function (r) { S.errR = r; if (S.tab === 'err') draw(); });
+  }
+  /* ───── 더보기 ───── */
+  function vMore() {
+    return '<div class="list">' +
+      '<button id="pushOn"><span>🔔 알림 켜기 · 시험</span><small>' + esc(pushState()) + ' ›</small></button>' +
+      '<a target="_blank" rel="noopener" href="' + OLD + '"><span>고객 찾기 · 지난 수리</span><small>통합앱 ›</small></a>' +
+      '<a target="_blank" rel="noopener" href="' + OLD + '"><span>해결 기록 남기기</span><small>통합앱 ›</small></a>' +
+      '<a target="_blank" rel="noopener" href="' + OLD + '?go=quote"><span>견적 쓰기</span><small>통합앱 ›</small></a>' +
+      '<button id="out"><span>로그아웃</span><small>이 폰에서 지우기 ›</small></button></div>' +
+      (isIOS() && !standalone() ? '<div class="note">아이폰은 <b>공유 버튼 → 「홈 화면에 추가」</b> 한 뒤, 홈 화면의 「얀마기사」 아이콘으로 열어야 알림이 와요.</div>' : '') +
+      '<p class="s">' + esc(ls('ayt_name')) + ' 기사님 · 로그인 ' + new Date(Number(ls('ayt_at')) || Date.now()).toLocaleDateString('ko-KR') + '</p>';
+  }
+
+  /* ───── 알림 (Firebase) ───── */
+  function pushState() {
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) return isIOS() ? '홈 화면에 추가 필요' : '이 폰은 안 됨';
+    if (Notification.permission === 'granted' && ls('ayt_push')) return '켜짐';
+    if (Notification.permission === 'denied') return '막힘 — 폰 설정에서 허용';
+    return '꺼짐';
+  }
+  function pushNote() {
+    if (pushState() === '켜짐') return '';
+    return '<div class="note">🔔 <b>알림이 꺼져 있어요.</b> 수리 요청이 와도 폰이 안 울려요. <button class="b r" id="pushOn2" style="margin-top:8px;width:100%">알림 켜기</button>' +
+      (isIOS() && !standalone() ? '<br>아이폰은 공유 버튼 → 「홈 화면에 추가」 → 홈 화면 아이콘으로 연 다음 눌러 주세요.' : '') + '</div>';
+  }
+  var MSG = null;
+  function messaging() {
+    if (MSG) return MSG;
+    if (!firebase.apps.length) firebase.initializeApp(FB);
+    MSG = firebase.messaging();
+    MSG.onMessage(function (p) {   // 앱을 보고 있을 때 온 알림
+      var n = (p && p.notification) || {};
+      toast((n.title || '알림') + ' — ' + (n.body || ''));
+      try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) {}
+      loadHome();
+    });
+    return MSG;
+  }
+  function pushOn() {
+    if (!('Notification' in window) || !('serviceWorker' in navigator)) { toast(isIOS() ? '아이폰은 홈 화면에 추가한 아이콘으로 열어야 해요.' : '이 폰에서는 알림을 켤 수 없어요.'); return; }
+    Notification.requestPermission().then(function (p) {
+      if (p !== 'granted') { toast('알림이 막혀 있어요. 폰 설정 → 알림에서 허용해 주세요.'); return; }
+      return navigator.serviceWorker.register('/tech/firebase-messaging-sw.js', { scope: '/tech/' }).then(function (reg) {
+        return messaging().getToken({ vapidKey: VAPID, serviceWorkerRegistration: reg });
+      }).then(function (tok) {
+        if (!tok) throw new Error('no token');
+        return post({ a: 'push_reg', token: tok, ua: navigator.userAgent }).then(function (r) {
+          if (!r.ok) { toast(r.error || '등록을 못 했어요.'); return; }
+          ls('ayt_push', '1'); toast('알림을 켰어요. 시험 알림을 보낼게요.');
+          draw();
+          return post({ a: 'push_test' }).then(function (t) { if (!t.ok) toast(t.error || '시험 알림을 못 보냈어요.'); });
+        });
+      });
+    }).catch(function () { toast('알림 켜기에 실패했어요. 다시 눌러 주세요.'); });
+  }
+  function pushRefresh() {   // 이미 허용된 폰은 켤 때마다 등록을 새로 (토큰이 바뀌는 경우 대비)
+    if (!('Notification' in window) || Notification.permission !== 'granted' || !('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.register('/tech/firebase-messaging-sw.js', { scope: '/tech/' }).then(function (reg) {
+      return messaging().getToken({ vapidKey: VAPID, serviceWorkerRegistration: reg });
+    }).then(function (tok) { if (tok) post({ a: 'push_reg', token: tok, ua: navigator.userAgent }).then(function (r) { if (r.ok) ls('ayt_push', '1'); }); }).catch(function () {});
+  }
+
+  /* ───── 버튼 연결 ───── */
+  function bind() {
+    var m = $('main');
+    var sb = $('startBtn'); if (sb) sb.onclick = function () { S.start = !S.start; draw(); };
+    var p1 = $('pushOn'), p2 = $('pushOn2'); if (p1) p1.onclick = pushOn; if (p2) p2.onclick = pushOn;
+    var o = $('out'); if (o) o.onclick = function () { if (confirm('이 폰에서 로그아웃할까요?')) logout(); };
+    var eg = $('eGo'); if (eg) { eg.onclick = errFind; $('eq').onkeydown = function (e) { if (e.key === 'Enter') errFind(); }; }
+    var eb = $('eBack'); if (eb) eb.onclick = function () { S.errD = null; draw(); };
+    Array.prototype.forEach.call(m.querySelectorAll('[data-ec]'), function (b) {
+      b.onclick = function () { S.errD = { ok: false, error: '불러오는 중...' }; draw(); post({ a: 'errd', id: b.getAttribute('data-ec') }).then(function (r) { S.errD = r; draw(); }); };
+    });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-rk]'), function (b) { b.onclick = function () { S.rk = b.getAttribute('data-rk'); draw(); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-mo]'), function (b) { b.onclick = function () { var d = b.nextElementSibling; d.hidden = !d.hidden; }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-pick]'), function (b) {
+      b.onclick = function () {
+        var v = b.getAttribute('data-pick').split('|'); b.disabled = true; b.textContent = '맡는 중...';
+        post({ a: 'pick', row: v[0], rk: v[1] }).then(function (r) {
+          if (!r.ok) { toast(r.error || '못 맡았어요.'); } else { toast('맡았어요. 「내 일」에 들어갔어요.'); S.tab = 'mine'; $('hdT').textContent = '내 일'; }
+          loadHome();
+        });
+      };
+    });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-unpick]'), function (b) {
+      b.onclick = function () {
+        if (!confirm('맡기를 취소하고 경리부로 돌려보낼까요?')) return;
+        var v = b.getAttribute('data-unpick').split('|'); b.disabled = true;
+        post({ a: 'unpick', row: v[0], rk: v[1] }).then(function (r) { toast(r.ok ? '취소했어요.' : (r.error || '못 했어요.')); loadHome(); });
+      };
+    });
+  }
+
+  function start() {
+    if (!ls('ayt_key') || Date.now() - (Number(ls('ayt_at')) || 0) > DAYS30) { if (ls('ayt_key')) logout(); else showLogin(); return; }
+    $('hdN').textContent = ls('ayt_name') + ' 기사님';
+    var t = (location.hash || '').replace('#', '');
+    go(TABS.some(function (x) { return x.id === t; }) ? t : 'mine');
+    pushRefresh();
+    if (!S.vis) { S.vis = true; document.addEventListener('visibilitychange', function () { if (!document.hidden && ls('ayt_key')) loadHome(); }); }
+  }
+  start();
+})();
