@@ -12,11 +12,14 @@
   var TABS = [
     { id: 'mine', label: '내 일', icon: '🚚', title: '내 일' },
     { id: 'req', label: '수리 요청', icon: '🔔', title: '수리 요청' },
-    { id: 'sales', label: '내 매출', icon: '📊', title: '내 매출' },
+    { id: 'cust', label: '고객 찾기', icon: '📇', title: '고객 찾기' },
     { id: 'err', label: '에러코드', icon: '⚠️', title: '에러코드' },
-    { id: 'more', label: '더보기', icon: '☰', title: '더보기' }
+    { id: 'sales', label: '매출', icon: '📊', title: '매출' }
   ];
-  var S = { tab: 'mine', home: null, busy: false, rk: '전체', start: false, sales: null, errQ: '', errR: null, errD: null };
+  var MORE = { id: 'more', label: '더보기', icon: '☰', title: '더보기' };   // 맨 위 ☰ 버튼으로
+  var S = { tab: 'mine', home: null, busy: false, rk: '전체', start: false, sales: null, errQ: '', errR: null, errD: null, open: {},
+    cq: '', cr: null, cd: null, ch: null, sp: 'month', sAll: null, sWho: '' };
+  function admin() { return ls('ayt_role') === 'admin'; }
 
   function $(id) { return document.getElementById(id); }
   function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k) || ''; if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return ''; } }
@@ -30,13 +33,13 @@
       return r;
     }).catch(function () { return { ok: false, error: '연결이 안 됐어요. 신호를 확인하고 다시 해 주세요.' }; });
   }
-  function logout() { ls('ayt_key', null); ls('ayt_at', null); ls('ayt_name', null); showLogin(); }
+  function logout() { ls('ayt_role', null); ls('ayt_key', null); ls('ayt_at', null); ls('ayt_name', null); showLogin(); }
   function standalone() { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; }
   function isIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent); }
 
   /* ───── 로그인 (휴대폰 번호 → 문자 6자리) ───── */
   function showLogin(msg) {
-    $('nav').hidden = true; $('hdT').textContent = '안동얀마 기사앱'; $('hdN').textContent = '';
+    $('nav').hidden = true; $('hdT').textContent = '안동얀마 기사앱'; $('hdN').textContent = ''; $('hdM').hidden = true;
     $('main').innerHTML = '<div class="login"><h2>📱 휴대폰 번호로 로그인</h2>' +
       '<p class="s">내 번호를 넣고, 문자로 온 숫자 6자리를 넣으면 끝이에요. 30일 동안 다시 안 물어요.</p>' +
       '<label class="s" for="ph">휴대폰 번호</label><input class="in" id="ph" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000">' +
@@ -57,7 +60,7 @@
       post({ a: 'verify', phone: $('ph').value, code: v }).then(function (r) {
         S.busy = false;
         if (!r.ok) { $('er').textContent = r.error || '인증번호가 맞지 않아요.'; return; }
-        ls('ayt_key', r.key); ls('ayt_at', String(Date.now())); ls('ayt_name', r.name);
+        ls('ayt_key', r.key); ls('ayt_at', String(Date.now())); ls('ayt_name', r.name); ls('ayt_role', r.role || '');
         start();
       });
     });
@@ -74,16 +77,18 @@
     Array.prototype.forEach.call(n.querySelectorAll('button'), function (b) { b.onclick = function () { go(b.getAttribute('data-t')); }; });
   }
   function go(t) {
-    S.tab = t; var d = TABS.filter(function (x) { return x.id === t; })[0];
+    S.tab = t; var d = TABS.concat([MORE]).filter(function (x) { return x.id === t; })[0];
+    if (t === 'sales' && !admin()) d = { title: '내 매출' };
     $('hdT').textContent = d.title; drawNav(); window.scrollTo(0, 0); draw();
     if ((t === 'mine' || t === 'req') && !S.busy) loadHome();
-    if (t === 'sales') loadSales();
+    if (t === 'sales') { if (admin() && !S.sWho) loadAll(); else loadSales(); }
   }
   function draw() {
     var m = $('main');
     if (S.tab === 'mine') m.innerHTML = vMine();
     else if (S.tab === 'req') m.innerHTML = vReq();
-    else if (S.tab === 'sales') m.innerHTML = vSales();
+    else if (S.tab === 'sales') m.innerHTML = (admin() && !S.sWho) ? vAll() : vSales();
+    else if (S.tab === 'cust') m.innerHTML = vCust();
     else if (S.tab === 'err') m.innerHTML = vErr();
     else m.innerHTML = vMore();
     bind();
@@ -127,36 +132,68 @@
     if (d.length) h += '<h3>끝냄 · 경리 확인 중 (' + d.length + ')</h3>' + d.map(card).join('');
     return h;
   }
-  /* ───── 수리 요청 ───── */
+  /* ───── 수리 요청 — 많아도 쭉 내려 보기 쉽게: 날짜별 묶음 · 한 건 두 줄 · 누르면 펼침 ───── */
+  function dayLabel(d, today) {
+    if (!d) return '날짜 없음';
+    if (d < today) return '날짜 지남';
+    var t = new Date(today + 'T00:00:00'), x = new Date(d + 'T00:00:00'), diff = Math.round((x - t) / 86400000);
+    var w = '일월화수목금토'.charAt(x.getDay());
+    if (diff === 0) return '오늘 (' + w + ')';
+    if (diff === 1) return '내일 (' + w + ')';
+    return d.slice(5).replace('-', '/') + ' (' + w + ')';
+  }
+  function reqRow(x) {
+    var id = x.row + '|' + x.rk, open = S.open[id];
+    var h = '<div class="rq' + (open ? ' op' : '') + '"><div class="rq1" data-open="' + esc(id) + '">' +
+      '<div class="rqm"><div class="rqt"><span class="tag k-' + esc(x.type) + '">' + esc(x.type) + '</span> ' + esc(x.customer || '(이름 없음)') + ' <span class="rqk">' + esc(x.machine) + '</span></div>' +
+      '<div class="rqs">' + esc([x.time, x.region, (x.repair || x.memo || '').slice(0, 30)].filter(Boolean).join(' · ')) + '</div></div>' +
+      '<button class="rqb" data-pick="' + esc(id) + '">' + (x.type === '입고' ? '맡기' : '갈게요') + '</button></div>';
+    if (open) {
+      h += '<div class="rq2">' + (x.repair ? '<div class="m">' + esc(x.repair) + '</div>' : '') + (x.memo ? '<div class="s">메모: ' + esc(x.memo) + '</div>' : '') +
+        '<div class="btns" style="grid-template-columns:1fr 1fr">' + (x.phone ? '<a class="b" href="tel:' + esc(x.phone) + '">📞 전화</a>' : '<span></span>') +
+        (x.region ? '<a class="b" target="_blank" rel="noopener" href="https://map.naver.com/p/search/' + encodeURIComponent(x.region) + '">🗺 길찾기</a>' : '<span></span>') + '</div></div>';
+    }
+    return h + '</div>';
+  }
   function vReq() {
-    var h = '<div class="chips">' + ['전체', '출장', '입고'].map(function (k) { return '<button class="chip' + (S.rk === k ? ' on' : '') + '" data-rk="' + k + '">' + k + '</button>'; }).join('') + '</div>' +
-      '<p class="s" style="margin:0">아무도 안 맡은 건이에요. 먼저 누른 기사님이 맡아요.</p>';
+    var all = S.home ? S.home.reqs : [];
+    var cnt = { '전체': all.length, '출장': 0, '입고': 0 };
+    all.forEach(function (x) { if (cnt[x.type] !== undefined) cnt[x.type]++; });
+    var h = '<div class="chips sticky">' + ['전체', '출장', '입고'].map(function (k) { return '<button class="chip' + (S.rk === k ? ' on' : '') + '" data-rk="' + k + '">' + k + ' ' + cnt[k] + '</button>'; }).join('') + '</div>';
     if (!S.home) return h + '<div class="empty">불러오는 중...</div>';
-    var list = S.home.reqs.filter(function (x) { return S.rk === '전체' || x.type === S.rk; });
+    var list = all.filter(function (x) { return S.rk === '전체' || x.type === S.rk; });
     if (!list.length) return h + '<div class="empty">지금은 수리 요청이 없어요.</div>';
-    return h + list.map(function (x) { return card(x, 'req'); }).join('');
+    list.sort(function (a, b) { return ((a.date || '9') + (a.time || '')) < ((b.date || '9') + (b.time || '')) ? -1 : 1; });
+    var today = S.home.today, cur = null;
+    list.forEach(function (x) {
+      var g = dayLabel(x.date, today);
+      if (g !== cur) { if (cur !== null) h += '</div>'; cur = g; h += '<h3 class="' + (g === '날짜 지남' ? 'late' : '') + '">' + esc(g) + '</h3><div class="rqg">'; }
+      h += reqRow(x);
+    });
+    return h + '</div><p class="s" style="text-align:center">건을 누르면 내용 · 전화 · 길찾기가 나와요. 먼저 누른 기사님이 맡아요.</p>';
   }
   function loadHome() {
     S.busy = true;
     post({ a: 'home' }).then(function (r) {
       S.busy = false;
       if (!r.ok) { if (!r.badKey) toast(r.error || '못 불러왔어요.'); return; }
-      S.home = r; $('hdN').textContent = r.name + ' 기사님'; drawNav();
+      S.home = r; $('hdN').textContent = r.name + (r.role === 'admin' ? ' 님' : ' 기사님'); if (r.role) ls('ayt_role', r.role); drawNav();
       if (S.tab === 'mine' || S.tab === 'req') draw();
     });
   }
   /* ───── 내 매출 ───── */
   function loadSales() {
-    post({ a: 'sales' }).then(function (r) { S.sales = r; if (S.tab === 'sales') draw(); });
+    post({ a: 'sales', who: S.sWho || '' }).then(function (r) { S.sales = r; if (S.tab === 'sales') draw(); });
   }
   function vSales() {
-    var r = S.sales;
-    if (!r) return '<div class="empty">불러오는 중...</div>';
-    if (!r.ok) return '<div class="empty">' + esc(r.error || '못 불러왔어요.') + '</div>';
+    var r = S.sales, back = admin() ? '<button class="b" id="sBack" style="min-height:40px">← 기사별 합계로</button>' : '';
+    if (!r) return back + '<div class="empty">불러오는 중...</div>';
+    if (!r.ok) return back + '<div class="empty">' + esc(r.error || '못 불러왔어요.') + '</div>';
+    if (admin()) back += '<h2>' + esc(r.name) + '</h2>';
     var rule = '<p class="s" style="margin:0">수리완료한 날 기준 · 공임 100% + 부품 10% · 할인하면 받은 돈만큼 · 같이 가면 나눠서</p>';
-    if (!r.rows.length) return rule + '<div class="empty">아직 수리완료한 건이 없어요.</div>';
+    if (!r.rows.length) return back + rule + '<div class="empty">아직 수리완료한 건이 없어요.</div>';
     var ym = (r.months[0] || {}).ym, t = r.total;
-    var h = '<div class="card tot"><span class="s">전체 인정 매출</span><b>' + won(t.credit) + '원</b><span class="s">' + t.count + '건 · 공임 ' + won(t.labor) + ' · 부품 ' + won(t.parts) + ' × 10%</span></div>' + rule;
+    var h = back + '<div class="card tot"><span class="s">전체 인정 매출</span><b>' + won(t.credit) + '원</b><span class="s">' + t.count + '건 · 공임 ' + won(t.labor) + ' · 부품 ' + won(t.parts) + ' × 10%</span></div>' + rule;
     r.months.forEach(function (m, i) {
       h += '<div class="mo"><button data-mo="' + i + '"><span>' + esc(m.ym.replace('-', '년 ')) + (m.ym.length === 7 ? '월' : '') + ' <small class="s">' + m.count + '건</small></span><em>' + won(m.credit) + '원</em></button><div' + (m.ym === ym ? '' : ' hidden') + '>';
       r.rows.forEach(function (x) {
@@ -166,6 +203,60 @@
       h += '</div></div>';
     });
     return h;
+  }
+  /* ───── 관리자 — 기사별 합계 ───── */
+  function ymd(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function period() {
+    var n = new Date(), y = n.getFullYear(), m = n.getMonth();
+    if (S.sp === 'month') return { from: ymd(new Date(y, m, 1)), to: ymd(new Date(y, m + 1, 0)) };
+    if (S.sp === 'last') return { from: ymd(new Date(y, m - 1, 1)), to: ymd(new Date(y, m, 0)) };
+    if (S.sp === 'year') return { from: y + '-01-01', to: y + '-12-31' };
+    return { from: '', to: '' };
+  }
+  function loadAll() { var p = period(); post({ a: 'sales_all', from: p.from, to: p.to }).then(function (r) { S.sAll = r; if (S.tab === 'sales') draw(); }); }
+  function vAll() {
+    var h = '<div class="chips">' + [['month', '이번 달'], ['last', '지난달'], ['year', '올해'], ['all', '전체']].map(function (k) { return '<button class="chip' + (S.sp === k[0] ? ' on' : '') + '" data-sp="' + k[0] + '">' + k[1] + '</button>'; }).join('') + '</div>';
+    var r = S.sAll;
+    if (!r) return h + '<div class="empty">불러오는 중...</div>';
+    if (!r.ok) return h + '<div class="empty">' + esc(r.error) + '</div>';
+    h += '<div class="card tot"><span class="s">기사 전체 인정 매출</span><b>' + won(r.sum) + '원</b><span class="s">공임 100% + 부품 10% · 같이 간 건은 나눠서</span></div>';
+    if (!r.list.length) return h + '<div class="empty">이 기간에 수리완료한 건이 없어요.</div>';
+    h += '<div class="list">' + r.list.map(function (m) {
+      return '<button data-who="' + esc(m.name) + '"><span>' + esc(m.name) + '<br><small>' + m.count + '건 · 공임 ' + won(m.labor) + ' · 부품 ' + won(m.parts) + '</small></span><span style="color:#b91c1c">' + won(m.credit) + ' ›</span></button>';
+    }).join('') + '</div>';
+    return h + '<p class="s" style="text-align:center">이름을 누르면 그 기사님 월별 · 건별 내역이 나와요.</p>';
+  }
+  /* ───── 고객 찾기 ───── */
+  function custFind() {
+    S.cq = $('cq').value.trim(); if (S.cq.length < 2) { toast('이름이나 전화번호를 두 글자 이상 넣어 주세요.'); return; }
+    S.cd = null; S.cr = { busy: true }; draw();
+    post({ a: 'cust', q: S.cq }).then(function (r) { S.cr = r; if (S.tab === 'cust') draw(); });
+  }
+  function vCust() {
+    var h = '<div class="row"><input class="in" id="cq" value="' + esc(S.cq) + '" placeholder="이름 또는 전화번호" autocomplete="off"><button class="b p" id="cGo" style="min-width:76px;min-height:52px">찾기</button></div>';
+    if (S.cd) {
+      var c = S.cd;
+      h += '<button class="b" id="cBack" style="min-height:40px">← 목록으로</button><div class="card"><div class="t">' + esc(c.name) + '</div>' +
+        '<div class="s">' + esc([c.phone, c.region].filter(Boolean).join(' · ')) + '</div>' + (c.machines ? '<div class="m">' + esc(c.machines) + '</div>' : '') + (c.note ? '<div class="s">' + esc(c.note) + '</div>' : '') +
+        '<div class="btns" style="grid-template-columns:1fr 1fr">' + (c.phone ? '<a class="b p" href="tel:' + esc(c.phone) + '">📞 전화</a>' : '<span></span>') +
+        (c.region ? '<a class="b" target="_blank" rel="noopener" href="https://map.naver.com/p/search/' + encodeURIComponent(c.region) + '">🗺 길찾기</a>' : '<span></span>') + '</div></div><h2>지난 수리</h2>';
+      var r = S.ch;
+      if (!r) return h + '<div class="empty">불러오는 중...</div>';
+      if (!r.ok) return h + '<div class="empty">' + esc(r.error) + '</div>';
+      if (!r.items.length) return h + '<div class="empty">수리 기록이 없어요.</div>';
+      return h + r.items.map(function (x) {
+        return '<div class="card"><div class="row"><span class="t" style="font-size:15px"><span class="tag k-' + esc(x.type) + '">' + esc(x.type) + '</span> ' + esc(x.date) + '</span><span class="s">' + esc(x.engineer) + '</span></div>' +
+          '<div class="m">' + esc([x.machine, x.model].filter(Boolean).join(' ')) + '</div>' + (x.repair ? '<div class="s">' + esc(x.repair) + '</div>' : '') +
+          (x.parts && x.parts.length ? '<div class="s">부품: ' + esc(x.parts.join(', ')) + '</div>' : '') + '</div>';
+      }).join('');
+    }
+    var r2 = S.cr;
+    if (!r2) return h + '<p class="s">전화 · 주소 · 기계 · 지난 수리를 봐요.</p>';
+    if (r2.busy) return h + '<div class="empty">찾는 중...</div>';
+    if (!r2.ok) return h + '<div class="empty">' + esc(r2.error) + '</div>';
+    return h + '<p class="s" style="margin:0">' + r2.hit + '명' + (r2.hit > 30 ? ' 중 30명' : '') + '</p><div class="list">' + r2.items.map(function (c, i) {
+      return '<button data-cu="' + i + '"><span>' + esc(c.name) + '<br><small>' + esc([c.phone, c.region, c.lastMachine].filter(Boolean).join(' · ')) + '</small></span><small>›</small></button>';
+    }).join('') + '</div>';
   }
   /* ───── 에러코드 ───── */
   function vErr() {
@@ -264,11 +355,25 @@
     Array.prototype.forEach.call(m.querySelectorAll('[data-ec]'), function (b) {
       b.onclick = function () { S.errD = { ok: false, error: '불러오는 중...' }; draw(); post({ a: 'errd', id: b.getAttribute('data-ec') }).then(function (r) { S.errD = r; draw(); }); };
     });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-open]'), function (b) { b.onclick = function () { var k = b.getAttribute('data-open'); S.open[k] = !S.open[k]; draw(); }; });
+    var cg = $('cGo'); if (cg) { cg.onclick = custFind; $('cq').onkeydown = function (e) { if (e.key === 'Enter') custFind(); }; }
+    var cb = $('cBack'); if (cb) cb.onclick = function () { S.cd = null; S.ch = null; draw(); };
+    Array.prototype.forEach.call(m.querySelectorAll('[data-cu]'), function (b) {
+      b.onclick = function () {
+        var it = S.cr.items[Number(b.getAttribute('data-cu'))]; S.cd = it; S.ch = null; draw(); window.scrollTo(0, 0);
+        post({ a: 'custh', name: it.name, phone: it.phone }).then(function (r) { if (S.cd === it) { S.ch = r; draw(); } });
+      };
+    });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-sp]'), function (b) { b.onclick = function () { S.sp = b.getAttribute('data-sp'); S.sAll = null; draw(); loadAll(); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-who]'), function (b) { b.onclick = function () { S.sWho = b.getAttribute('data-who'); S.sales = null; draw(); loadSales(); window.scrollTo(0, 0); }; });
+    var sb2 = $('sBack'); if (sb2) sb2.onclick = function () { S.sWho = ''; draw(); };
+    var sm = $('sMine'); if (sm) sm.onclick = function () { S.sWho = ls('ayt_name'); S.sales = null; draw(); loadSales(); };
     Array.prototype.forEach.call(m.querySelectorAll('[data-rk]'), function (b) { b.onclick = function () { S.rk = b.getAttribute('data-rk'); draw(); }; });
     Array.prototype.forEach.call(m.querySelectorAll('[data-mo]'), function (b) { b.onclick = function () { var d = b.nextElementSibling; d.hidden = !d.hidden; }; });
     Array.prototype.forEach.call(m.querySelectorAll('[data-pick]'), function (b) {
-      b.onclick = function () {
-        var v = b.getAttribute('data-pick').split('|'); b.disabled = true; b.textContent = '맡는 중...';
+      b.onclick = function (ev) {
+        ev.stopPropagation();
+        var v = b.getAttribute('data-pick').split('|'); b.disabled = true; b.textContent = '...';
         post({ a: 'pick', row: v[0], rk: v[1] }).then(function (r) {
           if (!r.ok) { toast(r.error || '못 맡았어요.'); } else { toast('맡았어요. 「내 일」에 들어갔어요.'); S.tab = 'mine'; $('hdT').textContent = '내 일'; }
           loadHome();
@@ -286,7 +391,8 @@
 
   function start() {
     if (!ls('ayt_key') || Date.now() - (Number(ls('ayt_at')) || 0) > DAYS30) { if (ls('ayt_key')) logout(); else showLogin(); return; }
-    $('hdN').textContent = ls('ayt_name') + ' 기사님';
+    $('hdN').textContent = ls('ayt_name') + (admin() ? ' 님' : ' 기사님');
+    $('hdM').hidden = false; $('hdM').onclick = function () { go('more'); };
     var t = (location.hash || '').replace('#', '');
     go(TABS.some(function (x) { return x.id === t; }) ? t : 'mine');
     pushRefresh();
