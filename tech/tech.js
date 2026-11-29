@@ -95,7 +95,7 @@
     else if (S.tab === 'cust') m.innerHTML = vCust();
     else if (S.tab === 'err') m.innerHTML = vErr();
     else if (S.tab === 'appr') m.innerHTML = vAppr();
-    else if (S.tab === 'rep') m.innerHTML = vRep();
+    else if (S.tab === 'rep') { try { m.innerHTML = vRep(); } catch (e) { rpForget(); S.rp = null; S.tab = 'mine'; m.innerHTML = vMine(); toast('수리 화면을 못 열었어요. 다시 눌러 주세요.'); } }
     else m.innerHTML = vMore();
     bind();
   }
@@ -197,9 +197,20 @@
     $('hdT').textContent = S.rp.mode === 'start' ? S.rp.type + ' 수리 시작' : (S.rp.mode === 'new' ? '수리 입력' : S.rp.type + ' 수리 입력');
     drawNav(); rpEngLoad(); window.scrollTo(0, 0); draw();
   }
+  function rpFix(d) {   // 예전 판(v1)에 쓰던 임시 내용도 열리게 — 빠진 칸 채우기
+    var me = S.home ? S.home.name : ls('ayt_name');
+    d.step = Number(d.step) >= 1 && Number(d.step) <= 3 ? Number(d.step) : 1;
+    if (!Array.isArray(d.engineers) || !d.engineers.length) d.engineers = d.engineer ? String(d.engineer).split(',').map(function (s) { return s.trim(); }).filter(Boolean) : [me];
+    if (!Array.isArray(d.parts)) d.parts = [];
+    d.parts = d.parts.filter(function (x) { return x && typeof x === 'object'; });
+    ['customer', 'phone', 'region', 'machine', 'model', 'repair', 'sign', 'memo'].forEach(function (k) { if (d[k] == null) d[k] = ''; });
+    if (MACH.indexOf(d.machine) < 0 && d.machine) d.machine = '기타';
+    d.machineRow = Number(d.machineRow) || 0; d.payType = d.payType || '유상'; d.photos = [];
+    return d;
+  }
   function rpNewTrip() {
     var d = null; try { d = JSON.parse(ls('ayt_dr_new') || 'null'); } catch (e) {}
-    if (d && d.mode === 'new' && confirm('쓰던 수리가 있어요 (' + (d.customer || '이름 없음') + '). 이어서 쓸까요?\n「취소」 를 누르면 새로 써요.')) S.rp = d;
+    if (d && d.mode === 'new' && (d.customer || d.repair) && confirm('쓰던 수리가 있어요 (' + (d.customer || '이름 없음') + '). 이어서 쓸까요?\n「취소」 를 누르면 새로 써요.')) S.rp = rpFix(d);
     else S.rp = { mode: 'new', step: 1, type: '출장', uid: uid(), engineers: [S.home ? S.home.name : ls('ayt_name')], visit: false, customer: '', phone: '', region: '', machine: '', model: '', machineRow: 0,
       repair: '', hours: '', payType: '유상', tripFee: '', parts: [], noSign: false, sign: '' };
     S.rp.photos = []; rpGo(); rpMcLoad();
@@ -216,7 +227,7 @@
       S.rp = { mode: 'card', step: 1, rk: rk, type: r.type, state: r.state, engineers: String(r.engineer || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean),
         customer: r.customer, phone: r.phone, region: r.region, machine: r.machine, model: r.model, machineRow: 0, memo: r.memo,
         repair: r.repair, hours: '', payType: r.type === '중고' ? '중고' : (r.payType || '유상'), tripFee: r.tripFee || '', parts: parsePartsText(r.partsText), noSign: false, sign: '' };
-      if (saved && saved.mode === 'card' && saved.rk === rk && confirm('이 폰에 저장 안 한 입력이 남아 있어요. 그걸로 이어서 쓸까요?')) S.rp = saved;
+      if (saved && saved.mode === 'card' && saved.rk === rk && confirm('이 폰에 저장 안 한 입력이 남아 있어요. 그걸로 이어서 쓸까요?')) S.rp = rpFix(saved);
       S.rp.step = 1; S.rp.photos = [];
       if (S.tab === 'rep') { $('hdT').textContent = S.rp.type + ' 수리 입력'; rpMcLoad(); draw(); }
     });
