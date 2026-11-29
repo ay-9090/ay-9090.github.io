@@ -744,7 +744,7 @@
   function vBank() {
     var r = S.bk; if (!r || !r.ok) return '';
     var h = '';
-    if (r.items.length) h += '<h2>💰 통장 입금 (' + r.items.length + ')</h2>' + r.items.map(function (x, i) {
+    if (r.items.length) h += '<h2>🏦 통장 입금 (' + r.items.length + ')</h2><label class="row" style="justify-content:flex-start;gap:8px;font-size:15px"><input type="checkbox" id="bkT"' + (S.bkThanks !== false ? ' checked' : '') + ' style="width:22px;height:22px"> 수리비 입금이면 감사 문자도 보내기 (회사 번호)</label>' + r.items.map(function (x, i) {
       var head = '<div class="row"><span class="t" style="font-size:18px">' + won(x.amt) + '원</span><span class="s">' + esc(String(x.when).slice(5, 16)) + '</span></div>' +
         '<div class="m"><b>' + esc(x.name || '(이름 없음)') + '</b> · ' + esc(x.acct) + ' 통장</div>';
       if (x.state === '모름') return '<div class="card">' + '<div class="note">문자 모양을 못 읽었어요</div><div class="s">' + esc(x.raw) + '</div><button class="b" data-bkno="' + i + '">무시</button></div>';
@@ -757,6 +757,85 @@
     if (r.done && r.done.length) h += '<h3>최근 입금 처리</h3><div class="mo"><div>' + r.done.map(function (x) { return '<div class="it"><span class="n">' + esc(x.state) + '</span>' + won(x.amt) + ' ' + esc(x.name) + '<br><span class="s">' + esc(x.done.slice(0, 60)) + '</span></div>'; }).join('') + '</div></div>';
     return h;
   }
+  /* 💰 입금 넣기 (OwnerPay.gs) — 경리부 「수금검색」 처럼 손님 찾기 → 건별 [입금] / [한꺼번에] + ☑ 감사 문자 */
+  function today() { var d = new Date(Date.now() + 9 * 3600000); return d.toISOString().slice(0, 10); }
+  function vPay() {
+    var h = '<h2>💰 입금 넣기</h2><div class="card"><div class="s">손님 이름이나 전화 뒷자리로 찾아서 건별로 넣어요.</div>' +
+      '<div class="row"><input class="in" id="opQ" value="' + esc(S.opQ || '') + '" placeholder="예) 손인석 · 1234" autocomplete="off"><button class="b p" id="opGo" style="min-width:76px;min-height:52px">찾기</button></div></div>';
+    var r = S.op;
+    if (r === 0) return h + '<div class="empty">찾는 중...</div>';
+    if (!r) return h;
+    if (!r.ok) return h + '<div class="empty">' + esc(r.error) + '</div>';
+    if (!r.items.length) return h + '<div class="empty">「' + esc(S.opQ) + '」 못 받은 돈이 없어요.</div>';
+    return h + r.items.map(function (g, gi) {
+      var c = '<div class="card"><div class="row"><span class="t">' + esc(g.name) + '</span><b style="color:#b91c1c">' + won(g.due) + '원</b></div>' +
+        (g.phone ? '<div class="s">' + esc(g.phone) + '</div>' : '');
+      if (g.repairs.length > 1) c += '<button class="b" data-opk="' + gi + '|all|0">💰 수리비 한꺼번에 (오래된 것부터 · ' + won(g.repairs.reduce(function (s, x) { return s + x.bal; }, 0)) + '원)</button>' + opForm(gi, 'all', 0, g.repairs.reduce(function (s, x) { return s + x.bal; }, 0), true);
+      g.repairs.forEach(function (x, i) {
+        c += '<div style="border-top:1px solid #eef0f2;padding-top:8px"><div class="row"><span><b>' + esc(x.date.slice(2).replace(/-/g, '.')) + '</b> ' + esc([x.machine, x.model].filter(Boolean).join(' ')) + (x.type === '부품판매' ? ' <span class="tag">부품</span>' : '') + (x.carry ? ' <span class="tag">이월</span>' : '') + '</span><b>' + won(x.bal) + '원</b></div>' +
+          '<div class="s">' + esc(x.repair) + '</div><div class="s">청구 ' + won(x.total) + ' · 입금 ' + won(x.paid) + (x.discount ? ' · 할인 ' + won(x.discount) : '') + '</div>' +
+          '<button class="b" data-opk="' + gi + '|r|' + i + '" style="min-height:44px">입금</button>' + opForm(gi, 'r', i, x.bal, true) + '</div>';
+      });
+      g.machines.forEach(function (x, i) {
+        if (x.self > 0) c += '<div style="border-top:1px solid #eef0f2;padding-top:8px"><div class="row"><span><b>기계</b> ' + esc(x.model) + ' · 고객 부담</span><b>' + won(x.self) + '원</b></div>' +
+          '<button class="b" data-opk="' + gi + '|m|' + i + '" style="min-height:44px">입금</button>' + opForm(gi, 'm', i, x.self, false) + '</div>';
+        x.funds.forEach(function (f, j) {
+          c += '<div style="border-top:1px solid #eef0f2;padding-top:8px"><div class="row"><span><b>' + esc(f.label) + '</b> ' + esc(x.model) + '</span><b>' + won(f.amt) + '원</b></div>' +
+            '<button class="b" data-opk="' + gi + '|f|' + i + '.' + j + '" style="min-height:44px">들어옴</button>' + opForm(gi, 'f', i + '.' + j, f.amt, false) + '</div>';
+        });
+      });
+      return c + '</div>';
+    }).join('');
+  }
+  function opForm(gi, k, i, max, thanks) {
+    var p = S.opP; if (!p || p.id !== gi + '|' + k + '|' + i) return '';
+    return '<div class="card" style="background:#f8f9fa;gap:8px"><label class="s" for="opA">금액 (원)</label><input class="in" id="opA" inputmode="numeric" value="' + max + '">' +
+      '<label class="s" for="opD">입금 날짜</label><input class="in" id="opD" type="date" value="' + today() + '">' +
+      (k === 'f' ? '' : '<div class="chips">' + ['통장', '현금', '카드'].map(function (w) { return '<button class="chip' + (p.method === w ? ' on' : '') + '" data-opm="' + w + '">' + w + '</button>'; }).join('') + '</div>') +
+      (thanks ? '<label class="row" style="justify-content:flex-start;gap:8px;font-size:15px"><input type="checkbox" id="opT"' + (p.thanks ? ' checked' : '') + ' style="width:22px;height:22px"> 저장하고 감사 문자 보내기 (회사 번호)</label>' : '') +
+      '<div class="btns" style="grid-template-columns:1fr 1.4fr"><button class="b" id="opX">닫기</button><button class="b p" id="opSave">저장</button></div></div>';
+  }
+  function opBind(m) {
+    var og = $('opGo');
+    if (og) {
+      var find = function () {
+        var q = $('opQ').value.trim(); if (q.length < 2) { toast('두 글자 이상 넣어 주세요.'); return; }
+        S.opQ = q; S.op = 0; S.opP = null; draw();
+        post({ a: 'appr_pay_find', sess: ls('ayt_ap'), q: q }).then(function (r) { if (r.needPin) { ls('ayt_ap', null); loadAppr(); return; } S.op = r; if (S.tab === 'appr') draw(); });
+      };
+      og.onclick = find; $('opQ').onkeydown = function (e) { if (e.key === 'Enter') find(); };
+    }
+    Array.prototype.forEach.call(m.querySelectorAll('[data-opk]'), function (b) {
+      b.onclick = function () { var id = b.getAttribute('data-opk'); S.opP = (S.opP && S.opP.id === id) ? null : { id: id, method: '통장', thanks: true }; draw(); };
+    });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-opm]'), function (b) { b.onclick = function () { S.opP.method = b.getAttribute('data-opm'); var a = $('opA').value, d = $('opD').value; draw(); $('opA').value = a; $('opD').value = d; }; });
+    var ot = $('opT'); if (ot) ot.onchange = function () { S.opP.thanks = ot.checked; };
+    var ox = $('opX'); if (ox) ox.onclick = function () { S.opP = null; draw(); };
+    var os = $('opSave'); if (os) os.onclick = function () {
+      var v = S.opP.id.split('|'), g = S.op.items[Number(v[0])], k = v[1], amt = Number($('opA').value.replace(/[^0-9]/g, '')) || 0, day = $('opD').value;
+      if (!amt) { toast('금액을 넣어 주세요.'); return; }
+      var body = { a: 'appr_pay', sess: ls('ayt_ap'), amount: amt, date: day, method: S.opP.method, thanks: !!S.opP.thanks }, what;
+      if (k === 'all' || k === 'r') {
+        body.kind = 'repair'; body.name = g.name; body.phone = g.phone;
+        if (k === 'r') { var x = g.repairs[Number(v[2])]; body.rk = x.key; what = x.date + ' ' + (x.machine || '') + ' 수리'; } else what = '수리비 한꺼번에 (오래된 것부터)';
+      } else if (k === 'm') {
+        var mm = g.machines[Number(v[2])]; body.kind = mm.kind === 'etc' ? 'etc' : 'machine'; body.row = mm.row; body.id = mm.id; what = '기계 ' + mm.model + ' 고객 부담';
+      } else {
+        var ij = v[2].split('.'), mf = g.machines[Number(ij[0])], f = mf.funds[Number(ij[1])];
+        body.kind = 'fund'; body.fund = f.fund; body.row = mf.row; body.id = mf.id; body.etc = mf.kind === 'etc'; body.thanks = false; what = f.label + ' 들어옴 · ' + mf.model;
+      }
+      if (!confirm(g.name + ' · ' + what + '\n' + won(amt) + '원 · ' + day + (body.kind === 'fund' ? '' : ' · ' + body.method) + (body.thanks ? '\n+ 감사 문자' : '') + '\n\n입금 넣을까요?')) return;
+      os.disabled = true; os.textContent = '넣는 중...';
+      post(body).then(function (r) {
+        if (r.needPin) { ls('ayt_ap', null); loadAppr(); return; }
+        if (!r.ok) { os.disabled = false; os.textContent = '저장'; toast('실패: ' + (r.error || '')); return; }
+        toast('입금 넣었어요. ' + (r.sms ? '감사 문자: ' + r.sms : ''));
+        S.opP = null; S.op = 0; draw();
+        post({ a: 'appr_pay_find', sess: ls('ayt_ap'), q: S.opQ }).then(function (x) { S.op = x; if (S.tab === 'appr') draw(); });
+      });
+    };
+    var bt = $('bkT'); if (bt) bt.onchange = function () { S.bkThanks = bt.checked; };
+  }
   function bankCand(i, j) { var x = S.bk.items[i]; var c = (S.bkF && S.bkF.i === i) ? S.bkF.cands : x.cands; return { x: x, c: c[j] }; }
   function vAppr() {
     var r = S.ap;
@@ -764,7 +843,7 @@
       '<input class="in" id="apPin" type="password" inputmode="numeric" autocomplete="off" placeholder="승인 비밀번호"><button class="big" id="apGo">열기</button><div class="er" id="apEr"></div></div>';
     if (!r) return '<div class="empty">불러오는 중...</div>';
     if (!r.ok) return '<div class="empty">' + esc(r.error || '못 불러왔어요.') + '</div>';
-    var h = vBank();
+    var h = vPay() + vBank();
     if (!r.wait.length) h += '<div class="empty">승인 기다리는 일이 없어요. 👍</div>';
     else h += '<h2>승인 기다림 (' + r.wait.length + ')</h2>' + r.wait.map(function (x) {
       var pc = x.name === 'settle_apply';
@@ -938,8 +1017,8 @@
           if (p === null) return; amt = Number(String(p).replace(/[^0-9]/g, '')) || 0; if (!amt) return;
         } else if (!confirm(won(amt) + '원 → ' + o.c.label + '\n입금 처리할까요?')) return;
         b.disabled = true; toast('처리하는 중...');
-        post({ a: 'appr_bank_apply', sess: ls('ayt_ap'), rn: o.x.rn, bk: o.x.key, c: o.c, amt: amt }).then(function (r) {
-          toast(r.ok ? '입금 처리했어요. ' + (r.msg || '') : ('실패: ' + (r.error || ''))); S.bkF = null; loadBank();
+        post({ a: 'appr_bank_apply', sess: ls('ayt_ap'), rn: o.x.rn, bk: o.x.key, c: o.c, amt: amt, thanks: S.bkThanks !== false }).then(function (r) {
+          toast(r.ok ? '입금 처리했어요. ' + (r.msg || '') + (r.sms ? ' · 감사 문자: ' + r.sms : '') : ('실패: ' + (r.error || ''))); S.bkF = null; loadBank();
         });
       };
     });
@@ -960,6 +1039,7 @@
         post({ a: 'appr_bank_ignore', sess: ls('ayt_ap'), rn: x.rn, bk: x.key, why: why }).then(function (r) { toast(r.ok ? '무시했어요.' : (r.error || '')); loadBank(); });
       };
     });
+    opBind(m);
     var te = $('toErr'); if (te) te.onclick = function () { go('err'); };
     var sb2 = $('sBack'); if (sb2) sb2.onclick = function () { S.sWho = ''; draw(); };
     var sm = $('sMine'); if (sm) sm.onclick = function () { S.sWho = ls('ayt_name'); S.sales = null; draw(); loadSales(); };
