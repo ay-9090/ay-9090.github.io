@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>안동얀마 고객앱</title>
+<meta name="theme-color" content="#b91c1c">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="/app/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="안동얀마">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:#f2f3f5;font-family:'Noto Sans KR',sans-serif;color:#1f2328;-webkit-text-size-adjust:100%}
+a{color:#1d4ed8}
+.wrap{max-width:480px;margin:0 auto;min-height:100%;display:flex;flex-direction:column;background:#f2f3f5}
+.top{background:#b91c1c;color:#fff;padding:14px 20px;padding-top:calc(14px + env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:center;min-height:56px;position:sticky;top:0;z-index:4}
+.top .t{font-size:18px;font-weight:700}
+.top a{color:#fff;text-decoration:none;font-size:14px;min-height:44px;display:flex;align-items:center}
+main{flex:1;padding:18px 16px 110px;display:flex;flex-direction:column;gap:12px}
+.st{background:#fff;min-height:calc(100vh - 56px);padding:28px 22px;display:flex;flex-direction:column;gap:16px}
+.h{font-size:22px;font-weight:700;line-height:1.4;margin:0}
+.m{font-size:15px;color:#4b515a;line-height:1.6}
+.s{font-size:14px;color:#5b616b;line-height:1.6}
+label.l{font-size:14px;font-weight:500;color:#4b515a}
+.in{width:100%;min-height:54px;border:1px solid #c9ccd1;border-radius:12px;padding:0 16px;font-size:19px;font-family:inherit;background:#fff;color:#1f2328}
+.in.sm{min-height:50px;font-size:16px;padding:0 14px}
+.in.code{min-height:58px;font-size:24px;letter-spacing:6px}
+.bt{min-height:56px;border:0;border-radius:12px;background:#1d4ed8;color:#fff;font-size:17px;font-weight:700;font-family:inherit;width:100%;cursor:pointer;display:flex;align-items:center;justify-content:center;text-decoration:none}
+.bt.o{background:#fff;border:2px solid #1d4ed8;color:#1d4ed8}
+.bt.r{background:#b91c1c}
+.bt:disabled{opacity:.6}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ag{border:1px solid #d5d8dd;border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.ag label{display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:1.5}
+.ag input{width:22px;height:22px;margin:0;flex-shrink:0}
+.pv{font-size:13px;color:#4b515a;line-height:1.6;background:#f8f9fa;border-radius:8px;padding:10px}
+.er{color:#b91c1c;font-size:14px;font-weight:700;min-height:20px}
+.card{background:#fff;border:1px solid #d5d8dd;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:6px}
+.mt{font-size:18px;font-weight:700}
+.hi{background:#fff;border:1px solid #e3e5e8;border-radius:12px;padding:12px 14px;display:flex;justify-content:space-between;gap:10px;font-size:15px}
+.hi span:last-child{color:#5b616b;flex-shrink:0}
+.tag{font-size:12px;font-weight:700;border-radius:6px;padding:2px 7px;background:#fef3c7;color:#78350f;margin-left:6px}
+.slo{font-size:15px;color:#b3121b;line-height:1.6}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.empty{text-align:center;color:#5b616b;padding:28px 10px;font-size:15px}
+.ins{background:#eff4ff;border:1px solid #bfdbfe;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+nav{position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:0 auto;background:#fff;border-top:1px solid #d5d8dd;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:6px 4px calc(12px + env(safe-area-inset-bottom));z-index:5}
+nav button{min-height:54px;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:13px;font-family:inherit;color:#5b616b;cursor:pointer}
+nav button.on{color:#1d4ed8;font-weight:700}
+.hide{display:none!important}
+#toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:#1f2328;color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;max-width:90%;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.on{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top"><span class="t" id="hdT">안동얀마농기계</span><a id="hdR" href="tel:0548559090">054-855-9090</a></div>
+  <main id="main"><div class="empty">불러오는 중...</div></main>
+  <nav id="nav" class="hide" aria-label="아래 메뉴"></nav>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/app/app.js?v=1"></script>
+</body>
+</html>
