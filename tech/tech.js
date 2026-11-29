@@ -836,6 +836,18 @@
     };
     var bt = $('bkT'); if (bt) bt.onchange = function () { S.bkThanks = bt.checked; };
   }
+  /* 🔐 로그인된 기기 (AdminPhone.gs) — 경리부 · 견적서 휴대폰 로그인. 사람마다 휴대폰 1 · 컴퓨터 2 */
+  function vDev() {
+    var h = '<h3>🔐 경리부 · 견적서 로그인된 기기</h3>';
+    if (!S.dev) return h + '<button class="b" id="devGo" style="min-height:44px">보기</button>';
+    if (S.dev === 1) return h + '<div class="empty">불러오는 중...</div>';
+    if (!S.dev.ok) return h + '<div class="empty">' + esc(S.dev.error || '못 불러왔어요.') + '</div>';
+    if (!S.dev.items.length) return h + '<div class="s">휴대폰으로 로그인한 기기가 없어요. (비밀번호 로그인은 여기 안 나와요)</div>';
+    return h + S.dev.items.map(function (x) {
+      return '<div class="card"><div class="row"><span><b>' + esc(x.name) + '</b> · ' + esc(x.dev) + ' <span class="s">' + esc(x.grade) + '</span></span><button class="b" data-devk="' + esc(x.id) + '" style="min-height:40px;color:#b91c1c">끊기</button></div>' +
+        '<div class="s">' + esc(x.ua) + ' · ' + esc(String(x.at).slice(5, 16)) + ' 로그인</div></div>';
+    }).join('');
+  }
   function bankCand(i, j) { var x = S.bk.items[i]; var c = (S.bkF && S.bkF.i === i) ? S.bkF.cands : x.cands; return { x: x, c: c[j] }; }
   function vAppr() {
     var r = S.ap;
@@ -853,6 +865,7 @@
         (pc ? '<a class="b" target="_blank" rel="noopener" href="' + API + '?app=agent&q=approve">정산서는 줄을 골라야 해요 — PC 승인 화면 열기</a>' :
           '<div class="btns" style="grid-template-columns:1fr 1.4fr"><button class="b" data-apno="' + esc(x.id) + '" style="color:#b91c1c">거절</button><button class="b p" data-apok="' + esc(x.id) + '">승인</button></div>') + '</div>';
     }).join('');
+    h += vDev();
     if (r.done && r.done.length) h += '<h3>최근 처리</h3><div class="mo"><div>' + r.done.slice(0, 10).map(function (x) {
       return '<div class="it"><span class="n" style="color:' + (/실패/.test(x.state) ? '#b91c1c' : /거절/.test(x.state) ? '#5b616b' : '#15803d') + '">' + esc(x.state) + '</span>' + esc(x.label) + '<br><span class="s">' + esc(String(x.desc).split('\n')[0].slice(0, 50)) + '</span></div>';
     }).join('') + '</div></div>';
@@ -1040,6 +1053,14 @@
       };
     });
     opBind(m);
+    var dg = $('devGo'); if (dg) dg.onclick = function () { S.dev = 1; draw(); post({ a: 'appr_dev', sess: ls('ayt_ap') }).then(function (r) { if (r.needPin) { ls('ayt_ap', null); loadAppr(); return; } S.dev = r; draw(); }); };
+    Array.prototype.forEach.call(m.querySelectorAll('[data-devk]'), function (b) {
+      b.onclick = function () {
+        if (!confirm('이 기기 로그인을 끊을까요? 그 기기는 다시 문자 인증을 해야 해요.')) return;
+        b.disabled = true;
+        post({ a: 'appr_dev_kick', sess: ls('ayt_ap'), id: b.getAttribute('data-devk') }).then(function (r) { toast(r.ok ? '끊었어요.' : (r.error || '')); if (r.ok) S.dev = r; draw(); });
+      };
+    });
     var te = $('toErr'); if (te) te.onclick = function () { go('err'); };
     var sb2 = $('sBack'); if (sb2) sb2.onclick = function () { S.sWho = ''; draw(); };
     var sm = $('sMine'); if (sm) sm.onclick = function () { S.sWho = ls('ayt_name'); S.sales = null; draw(); loadSales(); };
