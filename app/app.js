@@ -158,7 +158,7 @@
         (x.cause ? '<div class="m">' + esc(x.cause) + '</div>' : '') + (x.symptom ? '<div class="s">' + esc(x.symptom) + '</div>' : '') +
         '<div class="s" style="border-top:1px solid #e3e5e8;padding-top:10px">고치는 방법은 기계마다 달라서 기사님이 직접 봐 드려요. 무리해서 만지지 마세요.</div>' +
         '<button type="button" class="bt" data-ebook="' + i + '">기사님 출장 예약</button></div>';
-    }).join('');
+    }).join('') + (e.r.related && e.r.related.length ? '<div style="font-size:16px;font-weight:700;margin-top:4px">관련 글 · 영상</div>' + e.r.related.map(newsCard).join('') : '');
   }
   function vBook() {
     var b = S.book || (S.book = { mi: -1, sym: '', when: '빨리', date: '', photos: [], form: '' });
@@ -186,17 +186,24 @@
       '<button type="button" class="bt" id="bkGo" style="margin-top:6px">출장 예약 신청</button><div class="er" id="er"></div>';
     return h;
   }
-  function vNews() {
-    var n = S.news;
-    if (!n) return '<div class="empty">불러오는 중...</div>';
-    if (!n.ok || !n.items.length) return '<div class="card"><div class="mt">새 소식을 못 불러왔어요</div><div class="s">잠시 뒤 다시 열어 주세요.</div></div>';
-    return '<div style="font-size:18px;font-weight:700">안동얀마 소식</div>' + n.items.map(function (x) {
+  function newsCard(x) {
       var yt = x.tag === '유튜브';
       return '<a class="card" href="' + esc(x.url) + '" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;gap:8px">' +
         '<div class="row"><span style="font-size:12px;font-weight:700;border-radius:6px;padding:3px 8px;background:' + (yt ? '#fee2e2;color:#991b1b' : '#ecfdf3;color:#14532d') + '">' + (yt ? '유튜브' : '블로그') + '</span><span class="s">' + esc(x.date) + '</span></div>' +
         (x.thumb ? '<img src="' + esc(x.thumb) + '" alt="" style="width:100%;border-radius:10px;aspect-ratio:16/9;object-fit:cover">' : '') +
         '<div style="font-size:16px;font-weight:700;line-height:1.45">' + esc(x.title) + '</div><div style="font-size:14px;color:#1d4ed8;font-weight:700">' + (yt ? '영상 보기' : '블로그에서 보기') + ' ›</div></a>';
-    }).join('');
+  }
+  function vNews() {
+    var n = S.news, q = S.newsQ || '';
+    var h = '<div style="display:flex;gap:8px"><input class="in sm" id="nwQ" type="search" value="' + esc(q) + '" placeholder="소식 검색 (예: YH400 · 시동 · 에러)" aria-label="소식 검색" style="flex:1"><button type="button" class="bt" id="nwGo" style="width:80px;min-height:50px">찾기</button></div>';
+    if (!n) return h + '<div class="empty">' + (q ? '찾는 중...' : '불러오는 중...') + '</div>';
+    if (!n.ok) return h + '<div class="card"><div class="mt">소식을 못 불러왔어요</div><div class="s">잠시 뒤 다시 열어 주세요.</div></div>';
+    if (n.q) h += '<div class="row"><b>「' + esc(n.q) + '」 ' + n.items.length + '개</b><a href="#" id="nwAll" class="s">전체 소식</a></div>';
+    else h += '<div style="font-size:18px;font-weight:700">안동얀마 소식</div>';
+    if (!n.items.length) h += '<div class="card"><div class="mt">최근 글에서는 못 찾았어요</div><div class="s">아래에서 블로그 · 유튜브 전체를 찾아보세요.</div></div>';
+    h += n.items.map(newsCard).join('');
+    if (n.blogSearch) h += '<div class="g2"><a class="bt o" style="font-size:15px" target="_blank" rel="noopener" href="' + esc(n.blogSearch) + '">블로그 전체에서 찾기 ›</a><a class="bt o" style="font-size:15px" target="_blank" rel="noopener" href="' + esc(n.ytSearch) + '">유튜브에서 찾기 ›</a></div>';
+    return h;
   }
   function shrink(file) {   // 긴 쪽 1024 · JPEG 0.75 (시골 신호에서도 올라가게)
     return new Promise(function (ok, no) {
@@ -231,6 +238,15 @@
         toast('저장했어요.'); draw();
       });
     };
+    // 소식 검색
+    if ((g = $('nwGo'))) {
+      var nf = function () {
+        if (S.nwBusy) return;
+        S.newsQ = $('nwQ').value.trim(); S.news = null; draw();   // draw 가 불러옴
+      };
+      g.onclick = nf; $('nwQ').onkeydown = function (e) { if (e.key === 'Enter') nf(); };
+    }
+    if ((g = $('nwAll'))) g.onclick = function (e) { e.preventDefault(); S.newsQ = ''; S.news = null; draw(); };
     // 에러코드
     Array.prototype.forEach.call(m.querySelectorAll('[data-brand]'), function (b) { b.onclick = function () { S.err.brand = b.getAttribute('data-brand'); S.err.r = null; draw(); }; });
     if ((g = $('ecGo'))) {
@@ -289,7 +305,7 @@
     var t = TABS.filter(function (x) { return x.id === S.tab; })[0];
     if (S.step === 9) {
       $('hdT').textContent = t.title; drawNav(); m.style.padding = '';
-      if (S.tab === 'home' && !S.news) post({ a: 'news' }).then(function (r) { S.news = r; if (S.tab === 'home') draw(); });
+      if (S.tab === 'home' && !S.news && !S.nwBusy) { S.nwBusy = 1; post(S.newsQ ? { a: 'news_find', q: S.newsQ } : { a: 'news' }).then(function (r) { S.nwBusy = 0; S.news = r; if (S.tab === 'home') draw(); }); }
       m.innerHTML = S.tab === 'mine' ? vMine() : S.tab === 'chat' ? vChat() : S.tab === 'err' ? vErr() : S.tab === 'book' ? vBook() : vNews();
     } else {
       $('hdT').textContent = '안동얀마농기계'; $('nav').classList.add('hide'); m.style.padding = '0';
