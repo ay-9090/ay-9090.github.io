@@ -138,7 +138,11 @@
     if (d.length) h += '<h3>끝냄 · 경리 확인 중 (' + d.length + ')</h3>' + d.map(card).join('');
     return h;
   }
-  /* ───── 🔧 수리 입력 (TechRepair.gs) — 옛 화면 대신. 시트에 넣는 길은 옛 화면과 같음 ───── */
+  /* ───── 🔧 수리 입력 (TechRepair.gs) — 옛 수리 화면과 같은 4단계 · 기능 그대로, 가볍게 (2026-11-29 v2) ─────
+     STEP 1 수리정보 → 2 비용입력 → 3 확인 · 사진 · 서명 → 4 완료
+     새 출장(tr_new) · 접수 건(tr_get → tr_save / tr_done) · 입고 · 중고 시작(tr_start) */
+  var MACH = ['트랙터', '콤바인', '이앙기', '관리기', '기타'];
+  var ACCOUNT = '농협 302-2060-6547-21 (김기현)';
   function parsePartsText(text) {
     var out = [], pieces = String(text || '').split(','), buf = '';
     for (var i = 0; i < pieces.length; i++) {
@@ -159,182 +163,367 @@
     if (buf.trim()) out.push({ name: buf.trim(), price: 0, qty: 1 });
     return out;
   }
+  function pasteLines(text, mode) {   // 엑셀 칸 구분(탭 · 공백 2칸) — 옛 화면과 같음
+    var out = [];
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      var c = line.split(/\t|\s{2,}/).map(function (s) { return s.trim(); }).filter(Boolean);
+      if (!c.length) return;
+      var n2 = c[1] != null ? Number(c[1].replace(/[^0-9]/g, '')) || 0 : 0, n3 = c[2] != null ? Number(c[2].replace(/[^0-9]/g, '')) || 0 : 0;
+      if (mode === 'code') out.push({ key: c[0], price: 0, qty: n2 || 1 });
+      else out.push({ key: c[0], price: n2, qty: n3 || 1 });
+    });
+    return out.slice(0, 40);
+  }
   function uid() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
   function rpKey() { return 'ayt_dr_' + (S.rp && S.rp.rk ? S.rp.rk : 'new'); }
-  function rpKeep() { try { if (S.rp && S.rp.mode !== 'start') ls(rpKey(), JSON.stringify(S.rp)); } catch (e) {} }
+  function rpKeep() {
+    try { if (S.rp && S.rp.mode !== 'start' && S.rp.step < 4) { var c = {}; for (var k in S.rp) if (k !== 'photos' && k !== 'done') c[k] = S.rp[k]; ls(rpKey(), JSON.stringify(c)); } } catch (e) {}
+  }
   function rpForget() { ls(rpKey(), null); }
   function rpPartsSum() { return (S.rp.parts || []).reduce(function (s, p) { return s + (Number(p.price) || 0) * (Number(p.qty) || 1); }, 0); }
-  function rpGo() { S.tab = 'rep'; $('hdT').textContent = S.rp.mode === 'start' ? (S.rp.type + ' 수리 시작') : '🔧 수리 입력'; drawNav(); window.scrollTo(0, 0); draw(); }
-  /* 「＋ 수리 시작」 → 출장 (새로) */
+  function rpTrip() { var p = S.rp; return p.mode === 'new' ? !p.visit : p.type === '출장'; }   // 서명 받는 건
+  function rpFeeName() { var p = S.rp; return (p.mode === 'new' && !p.visit) || (p.mode === 'card' && p.type === '출장') ? '출장비' : '공임비'; }
+  function rpEngLoad() {
+    if (S.engList) return;
+    post({ a: 'tr_eng' }).then(function (r) { if (r.ok) { S.engList = r.list; if (S.tab === 'rep') draw(); } });
+  }
+  function rpMcLoad() {
+    var p = S.rp; if (!p || p.type === '중고' || !(p.customer || '').trim()) { S.rpMc = null; return; }
+    var c = p.customer.trim(); S.rpMc = { c: c, items: null };
+    post({ a: 'mc_list', customer: c }).then(function (r) { if (S.rpMc && S.rpMc.c === c) { S.rpMc.items = r.ok ? r.items : []; if (S.tab === 'rep') draw(); } });
+  }
+  function rpGo() {
+    S.tab = 'rep'; S.rpPaste = ''; S.rpSi = -1; S.rpCu = null; S.rpNewMc = false;
+    $('hdT').textContent = S.rp.mode === 'start' ? S.rp.type + ' 수리 시작' : (S.rp.mode === 'new' ? '수리 입력' : S.rp.type + ' 수리 입력');
+    drawNav(); rpEngLoad(); window.scrollTo(0, 0); draw();
+  }
   function rpNewTrip() {
-    var old = ls('ayt_dr_new'), d = null;
-    try { d = old ? JSON.parse(old) : null; } catch (e) { d = null; }
-    if (d && d.mode === 'new' && confirm('쓰던 출장 수리가 있어요 (' + (d.customer || '이름 없음') + '). 이어서 쓸까요?\n「취소」 를 누르면 새로 써요.')) S.rp = d;
-    else S.rp = { mode: 'new', type: '출장', uid: uid(), customer: '', phone: '', region: '', machine: '', model: '', repair: '', tripFee: 0, payType: '유상', parts: [], hours: '', visit: false, noSign: false, sign: '' };
-    rpGo();
+    var d = null; try { d = JSON.parse(ls('ayt_dr_new') || 'null'); } catch (e) {}
+    if (d && d.mode === 'new' && confirm('쓰던 수리가 있어요 (' + (d.customer || '이름 없음') + '). 이어서 쓸까요?\n「취소」 를 누르면 새로 써요.')) S.rp = d;
+    else S.rp = { mode: 'new', step: 1, type: '출장', uid: uid(), engineers: [S.home ? S.home.name : ls('ayt_name')], visit: false, customer: '', phone: '', region: '', machine: '', model: '', machineRow: 0,
+      repair: '', hours: '', payType: '유상', tripFee: '', parts: [], noSign: false, sign: '' };
+    S.rp.photos = []; rpGo(); rpMcLoad();
   }
-  /* 「＋ 수리 시작」 → 입고 · 중고 (새로 접수 · 내가 맡음) */
   function rpStart(type) {
-    S.rp = { mode: 'start', type: type, uid: uid(), customer: '', phone: '', region: '', machine: '', model: '', memo: '' };
+    S.rp = { mode: 'start', step: 1, type: type, uid: uid(), engineers: [S.home ? S.home.name : ls('ayt_name')], customer: '', phone: '', region: '', machine: '', model: '', memo: '' };
     rpGo();
   }
-  /* 「내 일」 카드 「수리 입력」 */
   function rpOpen(rk) {
     S.rp = { mode: 'load', rk: rk }; rpGo();
     post({ a: 'tr_get', rk: rk }).then(function (r) {
       if (!r.ok) { toast(r.error || '못 불러왔어요.'); go('mine'); return; }
       var saved = null; try { saved = JSON.parse(ls('ayt_dr_' + rk) || 'null'); } catch (e) {}
-      S.rp = { mode: 'card', rk: rk, type: r.type, state: r.state, customer: r.customer, phone: r.phone, region: r.region, machine: r.machine, model: r.model,
-        repair: r.repair, tripFee: r.tripFee, payType: r.type === '중고' ? '중고' : (r.payType || '유상'), parts: parsePartsText(r.partsText), hours: '', noSign: false, sign: '', memo: r.memo };
-      if (saved && saved.mode === 'card' && saved.rk === rk && confirm('이 폰에 저장 안 한 입력이 남아 있어요. 그걸로 이어서 쓸까요?')) { saved.sign = ''; S.rp = saved; }
-      if (S.tab === 'rep') draw();
+      S.rp = { mode: 'card', step: 1, rk: rk, type: r.type, state: r.state, engineers: String(r.engineer || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean),
+        customer: r.customer, phone: r.phone, region: r.region, machine: r.machine, model: r.model, machineRow: 0, memo: r.memo,
+        repair: r.repair, hours: '', payType: r.type === '중고' ? '중고' : (r.payType || '유상'), tripFee: r.tripFee || '', parts: parsePartsText(r.partsText), noSign: false, sign: '' };
+      if (saved && saved.mode === 'card' && saved.rk === rk && confirm('이 폰에 저장 안 한 입력이 남아 있어요. 그걸로 이어서 쓸까요?')) S.rp = saved;
+      S.rp.step = 1; S.rp.photos = [];
+      if (S.tab === 'rep') { $('hdT').textContent = S.rp.type + ' 수리 입력'; rpMcLoad(); draw(); }
     });
   }
-  function fld(id, label, v, extra) { return '<label class="s" for="' + id + '">' + label + '</label><input class="in" id="' + id + '" value="' + esc(v == null ? '' : v) + '" ' + (extra || '') + '>'; }
+  function fld(id, label, v, extra, hint) {
+    return '<div class="fd"><label for="' + id + '">' + label + (hint ? ' <span class="lh">' + hint + '</span>' : '') + '</label><input class="in" id="' + id + '" value="' + esc(v == null ? '' : v) + '" ' + (extra || '') + '></div>';
+  }
+  function engChips(p) {
+    var list = S.engList || p.engineers;
+    return '<div class="fd"><label>담당기사 <span class="lh">(여러 명 선택 가능)</span></label><div class="ec">' + list.map(function (n) {
+      return '<button type="button" class="eg' + (p.engineers.indexOf(n) >= 0 ? ' on' : '') + '" data-eng="' + esc(n) + '">' + esc(n) + '</button>';
+    }).join('') + '</div></div>';
+  }
+  function mcBox(p) {
+    if (p.type === '중고') return '';
+    var h = '<div class="fd"><div class="row"><label>보유 기계 <span class="lh">— 선택하거나 등록해 주세요</span></label><button type="button" class="b" id="rpMcNew" style="min-height:36px;padding:0 10px;font-size:14px">＋ 새 기계</button></div>';
+    if (!(p.customer || '').trim()) h += '<div class="s">고객명을 넣으면 보유 기계가 나와요.</div>';
+    else if (!S.rpMc || S.rpMc.items === null) h += '<div class="s">불러오는 중...</div>';
+    else if (!S.rpMc.items.length) h += '<div class="s">등록된 기계가 없어요. 「＋ 새 기계」로 넣어 주세요.</div>';
+    else h += '<div class="mcl">' + S.rpMc.items.map(function (m) {
+      var ic = m.type === '콤바인' ? '🌾' : m.type === '이앙기' ? '🌱' : m.type === '트랙터' ? '🚜' : '⚙️';
+      return '<button type="button" class="mc' + (p.machineRow === m.row ? ' on' : '') + '" data-mc="' + m.row + '"><b>' + ic + ' ' + esc(m.type) + (m.model ? ' ' + esc(m.model) : '') + '</b><small>' +
+        (m.year ? m.year + '년식' : '연식-') + (m.hours ? ' · ' + won(m.hours) + 'h' : '') + (m.needReplace ? ' ⚠' : '') + '</small></button>';
+    }).join('') + '</div>';
+    if (S.rpNewMc) h += '<div class="card" style="background:#f8f9fa"><select class="in" id="mcT">' + MACH.map(function (t) { return '<option' + (p.machine === t ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select>' +
+      '<input class="in" id="mcM" placeholder="모델명 (예: YM357)"><input class="in" id="mcY" inputmode="numeric" placeholder="연식 (예: 2020)">' +
+      '<div class="btns" style="grid-template-columns:1fr 1fr"><button type="button" class="b" id="mcX">취소</button><button type="button" class="b p" id="mcOk">등록</button></div></div>';
+    return h + '</div>';
+  }
+  function partRows(p) {
+    return (p.parts || []).map(function (x, i) {
+      var h = '<div class="pr"><input class="in" data-pn="' + i + '" value="' + esc(x.name) + '" placeholder="부품명">' +
+        '<button type="button" class="pb" data-ps="' + i + '" aria-label="부품 찾기">🔍</button>' +
+        '<input class="in" data-pp="' + i + '" inputmode="numeric" value="' + (Number(x.price) || '') + '" placeholder="가격">' +
+        '<input class="in" data-pq="' + i + '" inputmode="numeric" value="' + (Number(x.qty) || 1) + '">' +
+        '<button type="button" class="pb" data-px="' + i + '" aria-label="빼기" style="color:#b91c1c">✕</button></div>';
+      if (x.code || x.spec) h += '<div class="s" style="margin:-4px 0 4px 4px">' + esc([x.code, x.spec].filter(Boolean).join(' · ')) + '</div>';
+      if (S.rpSi === i) h += '<div id="rpPres"><div class="s">찾는 중...</div></div>';
+      return h;
+    }).join('');
+  }
+  function rpReview(p) {
+    var fee = Number(p.tripFee) || 0, pt = rpPartsSum();
+    var rows = [['담당기사', p.engineers.join(', ')], [p.type === '중고' ? '기계' : '고객명', p.customer], ['지역', p.region], ['연락처', p.phone],
+      ['기계', [p.machine, p.model].filter(Boolean).join(' ')], ['수리유형', p.payType]];
+    var h = '<div class="rc">' + rows.filter(function (r) { return r[1]; }).map(function (r) { return '<div class="rr"><span>' + r[0] + '</span><b>' + esc(r[1]) + '</b></div>'; }).join('') +
+      '<hr><div class="rr"><span>수리내용</span></div><p class="rt">' + esc(p.repair) + '</p><hr>' +
+      '<div class="rr"><span>' + rpFeeName() + '</span><b>' + won(fee) + '원</b></div>' +
+      (p.parts || []).map(function (x) { return '<div class="rr sm"><span>' + esc(x.name) + ' × ' + x.qty + '</span><b>' + won(x.price * x.qty) + '원</b></div>'; }).join('') +
+      '<div class="rr"><span>부품비 합계</span><b>' + won(pt) + '원</b></div><div class="rr tot"><span>총 합계금액</span><b>' + won(fee + pt) + '원</b></div></div>';
+    return h;
+  }
+  function rpPhotoBox(p) {
+    if (p.mode === 'card') return '<div class="fd"><label>📷 수리 사진 <span class="lh">— 최대 5장, 손님 명세서 링크에 보여요</span></label>' +
+      (S.phRk === p.rk ? vPhoto() : '<button type="button" class="b" data-ph="' + esc(p.rk) + '">사진 보기 · 올리기</button>') + '</div>';
+    var ph = p.photos || [];
+    var h = '<div class="fd"><label>📷 수리 사진 <span class="lh">— 최대 5장, 저장할 때 같이 올라가요</span></label><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">' + ph.map(function (src, i) {
+      return '<div style="position:relative"><img src="' + src + '" alt="수리 사진" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px"><button type="button" data-npx="' + i + '" aria-label="사진 빼기" style="position:absolute;top:2px;right:2px;width:32px;height:32px;border:0;border-radius:16px;background:rgba(0,0,0,.6);color:#fff">✕</button></div>';
+    }).join('') + '</div>';
+    if (ph.length < 5) h += '<label class="b p" style="min-height:48px">＋ 사진 찍기 · 고르기<input type="file" accept="image/*" multiple id="npIn" hidden></label>';
+    return h + '<div class="s">기계 위주로 찍어 주세요 (얼굴 · 집 안 X).</div></div>';
+  }
   function vRep() {
     var p = S.rp;
     if (!p || p.mode === 'load') return '<div class="empty">불러오는 중...</div>';
-    var h = '<button class="b" id="rpBack" style="min-height:40px">← 내 일로</button>';
+    var used = p.type === '중고', h = '';
     if (p.mode === 'start') {
-      var used = p.type === '중고';
-      return h + '<div class="card"><div class="t">' + esc(p.type) + ' 수리 시작 — 내가 맡아요</div>' +
-        fld('rpCust', used ? '중고 기계 이름 · 모델 (예: YT357 2019)' : '손님 이름', p.customer, 'data-k="customer" autocomplete="off"') +
-        (used ? '' : fld('rpPhone', '전화', p.phone, 'data-k="phone" inputmode="tel"') + fld('rpRegion', '지역', p.region, 'data-k="region"')) +
-        fld('rpMach', '기종 (트랙터 · 이앙기 · 콤바인 …)', p.machine, 'data-k="machine"') + fld('rpModel', '모델', p.model, 'data-k="model"') +
-        '<label class="s" for="rpMemo">' + (used ? '정비할 것' : '손님 요청 · 증상') + '</label><textarea class="in" id="rpMemo" data-k="memo" style="min-height:80px;padding:10px">' + esc(p.memo) + '</textarea>' +
-        '<button class="big" id="rpStartGo">시작 (수리중으로)</button></div>';
+      return '<p class="ew">' + esc(p.type) + ' 접수 · 내가 맡아요</p><h1 class="h1">' + (used ? '정비할 중고 기계를<br>넣어 주세요' : '맡은 기계를<br>넣어 주세요') + '</h1>' + engChips(p) +
+        fld('rpCust', used ? '기계명 (예: YT357 2019)' : '고객명', p.customer, 'data-k="customer" autocomplete="off"') +
+        (used ? '' : fld('rpRegion', '지역', p.region, 'data-k="region" placeholder="예) 안동시 풍산읍"') + fld('rpPhone', '전화번호', p.phone, 'data-k="phone" inputmode="tel" placeholder="예) 010-1234-5678"')) +
+        '<div class="fd"><label for="rpMach">기계종류</label><select class="in" id="rpMach" data-k="machine"><option value="">고르기</option>' + MACH.map(function (t) { return '<option' + (p.machine === t ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select></div>' +
+        fld('rpModel', '모델', p.model, 'data-k="model"') +
+        '<div class="fd"><label for="rpMemo">' + (used ? '정비할 것' : '손님 요청 · 증상') + '</label><textarea class="in" id="rpMemo" data-k="memo" rows="4">' + esc(p.memo) + '</textarea></div>' +
+        '<div class="ft"><button type="button" class="fb bk" id="rpBack">← 홈</button><button type="button" class="fb nx" id="rpStartGo">시작 (수리중) →</button></div>';
     }
-    var trip = p.type === '출장';
-    h += '<div class="card">';
-    if (p.mode === 'new') {
-      h += '<div class="t">새 출장 수리 — 현장에서 바로</div>' +
-        '<div class="row">' + fld('rpCust', '손님 이름', p.customer, 'data-k="customer" autocomplete="off"').replace('class="in"', 'class="in" style="flex:1"') + '</div>' +
-        '<button class="b" id="rpFind" style="min-height:40px">📇 고객 찾기 (전화 · 지역 채우기)</button><div id="rpFound"></div>' +
-        fld('rpPhone', '전화', p.phone, 'data-k="phone" inputmode="tel"') + fld('rpRegion', '지역', p.region, 'data-k="region"') +
-        fld('rpMach', '기종', p.machine, 'data-k="machine"') + fld('rpModel', '모델', p.model, 'data-k="model"') +
-        '<label class="row" style="justify-content:flex-start;gap:8px;font-size:15px"><input type="checkbox" id="rpVisit"' + (p.visit ? ' checked' : '') + ' style="width:22px;height:22px"> 손님이 공장에 몰고 와서 바로 고침 (방문수리)</label>';
-    } else {
-      h += '<div class="row"><span class="t"><span class="tag k-' + esc(p.type) + '">' + esc(p.type) + '</span> ' + esc(p.customer) + '</span><span class="s">' + esc(p.state) + '</span></div>' +
-        '<div class="s">' + esc([p.machine, p.model, p.region].filter(Boolean).join(' · ')) + '</div>' + (p.memo ? '<div class="note">요청: ' + esc(p.memo) + '</div>' : '') +
-        fld('rpModel', '모델 (고칠 게 있으면)', p.model, 'data-k="model"');
-    }
-    h += '</div><div class="card"><label class="s" for="rpRep">수리 내용</label><textarea class="in" id="rpRep" data-k="repair" style="min-height:110px;padding:10px" placeholder="예) 엔진오일 · 필터 교환, 유압 호스 교체">' + esc(p.repair) + '</textarea>' +
-      '<div class="chips" style="flex-wrap:wrap">' + ['오일 교환', '필터 교환', '점검', '배선 수리', '용접'].map(function (w) { return '<button class="chip" data-word="' + w + '">+ ' + w + '</button>'; }).join('') + '</div></div>';
-    h += '<div class="card"><div class="row"><label class="s" for="rpFee" style="flex:1">' + (trip ? '출장비 · 공임' : '공임') + ' (원)</label></div><input class="in" id="rpFee" inputmode="numeric" value="' + (Number(p.tripFee) || '') + '" placeholder="0">' +
-      (p.type === '중고' ? '' : '<div class="chips">' + ['유상', '무상', '보증'].map(function (k) { return '<button class="chip' + (p.payType === k ? ' on' : '') + '" data-pay="' + k + '">' + k + '</button>'; }).join('') + '</div>') + '</div>';
-    h += '<div class="card"><div class="t" style="font-size:16px">부품</div>' + (p.parts || []).map(function (x, i) {
-      return '<div class="row" style="border-bottom:1px solid #eef0f2;padding:6px 0"><span style="flex:1;min-width:0"><b>' + esc(x.name) + '</b>' + (x.code ? ' <span class="s">' + esc(x.code) + '</span>' : '') + '<br><span class="s">' + won(x.price) + '원 × ' + x.qty + ' = ' + won(x.price * x.qty) + '</span></span>' +
-        '<button class="b" data-pq="' + i + '|-1" style="min-width:40px;min-height:40px">−</button><button class="b" data-pq="' + i + '|1" style="min-width:40px;min-height:40px">＋</button><button class="b" data-pq="' + i + '|x" style="min-width:40px;min-height:40px;color:#b91c1c">✕</button></div>';
-    }).join('') +
-      '<div class="row" style="margin-top:8px"><input class="in" id="rpPq" placeholder="품번 · 부품 이름으로 찾기" autocomplete="off" style="flex:1"><button class="b p" id="rpPgo" style="min-width:64px;min-height:52px">찾기</button></div><div id="rpPres"></div>' +
-      '<details style="margin-top:6px"><summary class="s">목록에 없으면 직접 넣기</summary><div class="row"><input class="in" id="rpPn" placeholder="부품 이름" style="flex:2"><input class="in" id="rpPp" inputmode="numeric" placeholder="가격" style="flex:1"><button class="b" id="rpPadd" style="min-width:56px;min-height:52px">추가</button></div></details>' +
-      '<div class="row" style="margin-top:10px"><span class="s">부품 합계</span><b>' + won(rpPartsSum()) + '원</b></div></div>';
-    var total = (Number(p.tripFee) || 0) + rpPartsSum();
-    h += '<div class="card"><div class="row"><b style="font-size:17px">합계</b><b style="font-size:24px;color:#b91c1c">' + won(total) + '원</b></div>' +
-      fld('rpHours', '기계 사용시간 (선택)', p.hours, 'data-k="hours" inputmode="numeric"') + '</div>';
-    if (p.mode === 'card') h += '<button class="b" data-ph="' + esc(p.rk) + '" style="min-height:44px">📷 수리 사진</button>' + (S.phRk === p.rk ? vPhoto() : '');
-    else h += '<p class="s">📷 사진은 저장한 뒤 「내 일」 카드에서 붙일 수 있어요.</p>';
-    if (trip) {
-      h += '<div class="card"><div class="row"><b>손님 서명</b><button class="b" id="rpSignClr" style="min-height:36px;min-width:64px">지우기</button></div>' +
-        '<canvas id="rpSign" width="600" height="220" style="width:100%;height:160px;border:2px dashed #c9ccd1;border-radius:10px;background:#fff;touch-action:none"></canvas>' +
+    h += '<div class="gs">' + [1, 2, 3, 4].map(function (n) { return '<i class="' + (n <= p.step ? 'on' : '') + '"></i>'; }).join('') + '<span>' + p.step + '/4</span></div>';
+    if (p.step === 1) {
+      h += '<p class="ew">STEP 1 · 수리정보</p><h1 class="h1">수리 정보를<br>입력하세요</h1>';
+      if (p.mode === 'new') h += '<div class="fd"><label>어디서 고쳐요?</label><div class="ec"><button type="button" class="eg' + (!p.visit ? ' on' : '') + '" data-visit="0">🚚 출장 (손님 댁)</button><button type="button" class="eg' + (p.visit ? ' on' : '') + '" data-visit="1">🏭 공장 방문 (바로 수리)</button></div></div>';
+      h += engChips(p);
+      if (p.mode === 'new') {
+        h += '<div class="fd"><label for="rpCust">고객명</label><div class="ir"><input class="in" id="rpCust" data-k="customer" value="' + esc(p.customer) + '" placeholder="예) 김농부" autocomplete="off"><button type="button" class="pb" id="rpFind" aria-label="고객 찾기">🔍</button></div>' +
+          '<div class="s">이름을 넣고 🔍를 누르면 지역 · 연락처가 채워져요.</div><div id="rpFound"></div></div>' +
+          fld('rpRegion', '지역', p.region, 'data-k="region" placeholder="예) 안동시 풍산읍"') + fld('rpPhone', '전화번호', p.phone, 'data-k="phone" inputmode="tel" placeholder="예) 010-1234-5678"');
+      } else {
+        h += '<div class="card"><div class="t">' + esc(p.customer) + '</div><div class="s">' + esc([p.region, p.phone].filter(Boolean).join(' · ')) + '</div>' + (p.memo ? '<div class="note">요청: ' + esc(p.memo) + '</div>' : '') + '</div>';
+      }
+      h += mcBox(p) +
+        '<div class="fd"><label for="rpMach">기계종류</label><select class="in" id="rpMach" data-k="machine"><option value="">고르기</option>' + MACH.map(function (t) { return '<option' + (p.machine === t ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select></div>' +
+        fld('rpModel', '모델', p.model, 'data-k="model" placeholder="예) YT357"') +
+        '<div class="fd"><label for="rpRep">수리내용</label><textarea class="in" id="rpRep" data-k="repair" rows="5" placeholder="예) 벨트 끊어짐 교체, 유압호스 누유 조임 작업">' + esc(p.repair) + '</textarea></div>' +
+        fld('rpHours', '현재 사용시간 (h)', p.hours, 'data-k="hours" inputmode="numeric" placeholder="예) 906"', '— 넣으면 보유기계에 기록');
+    } else if (p.step === 2) {
+      var fee = rpFeeName();
+      h += '<p class="ew">STEP 2 · 비용입력</p><h1 class="h1">' + fee + '와 부품비용을<br>입력하세요</h1>' +
+        '<div class="fd"><label>수리 유형</label><div class="pt">' + ['유상', '무상', '중고'].map(function (k) { return '<button type="button" class="' + (p.payType === k ? 'on' : '') + '" data-pay="' + k + '">' + k + '수리</button>'; }).join('') + '</div></div>' +
+        fld('rpFee', fee + ' (원)', Number(p.tripFee) || '', 'inputmode="numeric" placeholder="0"') +
+        '<div class="fd"><label>부품내역</label>' + partRows(p) + '<div class="s">부품명 · 🔍찾기 · 가격 · 수량</div>' +
+        '<div class="pf"><button type="button" class="b" data-paste="name">📋 이름·가격</button><button type="button" class="b" data-paste="code">📋 품번·수량</button><button type="button" class="b p" id="rpPadd">+ 부품 추가</button></div>';
+      if (S.rpPaste) h += '<div class="card" style="background:#f8f9fa"><b>' + (S.rpPaste === 'code' ? '품번 · 수량 붙여넣기' : '이름 · 가격 붙여넣기') + '</b><div class="s">' +
+        (S.rpPaste === 'code' ? '엑셀에서 품번과 수량을 복사해 붙여넣어요. 이름 · 가격이 자동으로 채워져요.' : '엑셀에서 바코드나 부품명(옆 칸에 가격)을 복사해 붙여넣어요. 부품마스터에 있으면 가격이 채워져요.') +
+        '</div><textarea class="in" id="rpPaste" rows="5" placeholder="' + (S.rpPaste === 'code' ? '1E8255-73060\t1' : '오일필터\t8000') + '"></textarea>' +
+        '<div class="btns" style="grid-template-columns:1fr 1fr"><button type="button" class="b" id="rpPx">닫기</button><button type="button" class="b p" id="rpPgo">넣기</button></div></div>';
+      h += '</div><div class="sc"><div class="rr"><span>' + fee + '</span><b id="sF">' + won(p.tripFee) + '원</b></div><div class="rr"><span>부품비 합계</span><b id="sP">' + won(rpPartsSum()) + '원</b></div>' +
+        '<div class="rr tot"><span>총 합계</span><b id="sT">' + won((Number(p.tripFee) || 0) + rpPartsSum()) + '원</b></div></div>';
+    } else if (p.step === 3) {
+      var trip = rpTrip();
+      h += '<p class="ew">STEP 3 · 확인' + (trip ? ' 및 서명' : '') + '</p><h1 class="h1">' + (trip ? '내용을 확인하고<br>서명을 받으세요' : '내용을 확인하고<br>저장하세요') + '</h1>' + rpReview(p) +
+        '<div class="wb">⚠ 대금은 즉시 결제를 원칙으로 하며, <b>외상 시 연이자 8%</b>가 별도 부과됨을 고객에게 안내하고 동의를 받습니다.<br>✅ 수리 후 사용시간 <b>20시간 이내 동일증상</b> 발생 시 <b>무상공임</b>으로 처리됩니다.</div>' + rpPhotoBox(p);
+      if (trip) h += '<div class="fd"><div class="row"><label>고객 서명 (' + esc(p.customer || '고객') + ')</label><button type="button" class="b" id="rpSignClr" style="min-height:36px;padding:0 12px;color:#b91c1c">지우기</button></div>' +
+        '<canvas id="rpSign" width="600" height="260" style="width:100%;height:180px;border:2px dashed #c9ccd1;border-radius:12px;background:#fff;touch-action:none"></canvas><div class="s">네모 칸에 손가락으로 서명해 주세요.</div>' +
         '<label class="row" style="justify-content:flex-start;gap:8px;font-size:14px"><input type="checkbox" id="rpNoSign"' + (p.noSign ? ' checked' : '') + ' style="width:20px;height:20px"> 서명 없이 (손님이 안 계심)</label></div>';
+      else h += '<div class="note">📦 ' + (p.type === '중고' ? '중고' : '입고') + '수리는 서명을 받지 않아요. 저장하면 경리부 「확인할 것」으로 넘어가요.</div>';
+    } else {
+      var d = p.done || {};
+      h += '<p class="ew">STEP 4 · 완료</p><h1 class="h1">' + (d.wait ? '저장했어요<br>경리부 확인을 기다려요' : '수리 완료로<br>저장했어요') + '</h1>' +
+        '<div class="rcp"><div class="row"><b style="color:#b91c1c;letter-spacing:1px">YANMAR</b><b>' + (rpTrip() ? '출장 ' : '') + '수리 확인서</b></div>' + rpReview(p) +
+        '<div class="s" style="text-align:center">외상 시 연이자 8% 부과 · 수리 후 20시간 이내 동일증상 무상공임</div><div class="ac"><span>입금계좌</span><b>' + ACCOUNT + '</b></div>' +
+        (p.sign ? '<div class="rr"><span>고객 서명</span><img src="' + p.sign + '" alt="서명" style="height:60px"></div>' : '') + '<div class="s">담당기사 : ' + esc(p.engineers.join(', ')) + '</div></div>' +
+        (d.ph ? '<div class="note">📷 ' + esc(d.ph) + '</div>' : '') + (d.warn ? '<div class="note">' + esc(d.warn) + '</div>' : '') +
+        '<p class="s" style="text-align:center">고객 완료 문자는 경리부가 확인(사내 반영)한 뒤 보내요.</p>';
     }
-    h += (p.mode === 'card' ? '<button class="b" id="rpSave" style="min-height:52px">💾 임시저장</button>' : '') +
-      '<button class="big" id="rpDone" style="margin-top:8px">✔ 수리 완료 · 저장</button>' +
-      '<p class="s" style="text-align:center">' + (trip || (p.mode === 'new') ? '출장은 바로 완료돼요.' : '입고 · 중고는 경리부 확인 뒤 완료돼요.') + ' 손님 완료 문자는 경리부가 보내요.</p>';
+    var last = p.step === 3, done = p.step === 4;
+    h += '<div class="ft">' + (done ? '<button type="button" class="fb nx" id="rpHome" style="grid-column:1/-1">🏠 홈으로</button>' :
+      '<button type="button" class="fb bk" id="rpPrev">← ' + (p.step === 1 ? '홈' : '이전') + '</button>' +
+      (p.mode === 'card' ? '<button type="button" class="fb sv" id="rpSave">💾 임시저장</button>' : '') +
+      '<button type="button" class="fb ' + (last ? 'ok' : 'nx') + '" id="' + (last ? 'rpDone' : 'rpNext') + '">' + (last ? (rpTrip() ? '서명 완료 · 저장' : '완료 · 저장') : '다음 →') + '</button>') + '</div>';
     return h;
+  }
+  function rpCheck(step) {
+    var p = S.rp;
+    if (step === 1) {
+      if (!p.engineers.length) { toast('담당기사를 골라 주세요.'); return false; }
+      if (p.mode === 'new') {
+        if (!(p.customer || '').trim() || !(p.region || '').trim() || !(p.phone || '').trim()) { toast('고객명, 지역, 전화번호를 모두 넣어 주세요.'); return false; }
+        var same = ((S.home && S.home.mine) || []).filter(function (x) { return x.customer === p.customer.trim() && x.state !== '완료'; })[0];
+        if (same && !confirm(p.customer + ' 님 안 끝난 ' + same.type + ' 건이 「내 일」에 있어요 (' + (same.machine || '') + ').\n그 건이면 「취소」 → 카드의 「수리 입력」으로 해 주세요.\n그래도 새로 쓸까요?')) return false;
+        if (!p.machineRow && S.rpMc && S.rpMc.items && S.rpMc.items.length) { toast('보유 기계를 고르거나 「＋ 새 기계」로 등록해 주세요.'); return false; }
+      }
+      if (!p.machine) { toast('기계종류를 골라 주세요.'); return false; }
+      if (!(p.repair || '').trim()) { toast('수리내용을 넣어 주세요.'); return false; }
+    }
+    if (step === 2) {
+      if (p.payType !== '무상' && !(Number(p.tripFee) > 0) && rpPartsSum() <= 0) { toast(rpFeeName() + ' 또는 부품비를 넣어 주세요.'); return false; }
+      if ((p.parts || []).some(function (x) { return !(x.name || '').trim(); })) { toast('이름 없는 부품 줄이 있어요. 넣거나 ✕로 빼 주세요.'); return false; }
+    }
+    return true;
+  }
+  function rpSums() {
+    var p = S.rp, f = $('sF'); if (!f) return;
+    f.textContent = won(p.tripFee) + '원'; $('sP').textContent = won(rpPartsSum()) + '원'; $('sT').textContent = won((Number(p.tripFee) || 0) + rpPartsSum()) + '원';
+  }
+  function rpBody() {
+    var p = S.rp;
+    return { rk: p.rk, uid: p.uid, engineers: p.engineers, customer: p.customer, phone: p.phone, region: p.region, machine: p.machine, model: p.model, machineRow: p.machineRow,
+      repair: p.repair, tripFee: Number(p.tripFee) || 0, payType: p.payType, parts: p.parts, hours: p.hours, visit: !!p.visit, noSign: p.noSign, sign: p.sign };
+  }
+  function rpUpPhotos(rk, list, done) {   // 새 출장 — 저장 뒤 사진 올리기
+    var i = 0, fail = 0;
+    var next = function () {
+      if (i >= list.length) { done(fail); return; }
+      post({ a: 'ph_add', rk: rk, img: list[i] }).then(function (r) { if (!r || !r.ok) fail++; i++; next(); }).catch(function () { fail++; i++; next(); });
+    };
+    next();
   }
   function rpBind(m) {
     if (S.tab !== 'rep' || !S.rp) return;
     var p = S.rp;
-    var back = $('rpBack'); if (back) back.onclick = function () { rpKeep(); go('mine'); };
-    Array.prototype.forEach.call(m.querySelectorAll('[data-k]'), function (el) { el.oninput = function () { p[el.getAttribute('data-k')] = el.value; rpKeep(); }; });
-    var fee = $('rpFee'); if (fee) { fee.oninput = function () { p.tripFee = Number(fee.value.replace(/[^0-9]/g, '')) || 0; rpKeep(); }; fee.onchange = function () { draw(); }; }
-    var vis = $('rpVisit'); if (vis) vis.onchange = function () { p.visit = vis.checked; rpKeep(); };
-    var ns = $('rpNoSign'); if (ns) ns.onchange = function () { p.noSign = ns.checked; rpKeep(); };
-    Array.prototype.forEach.call(m.querySelectorAll('[data-pay]'), function (b) { b.onclick = function () { p.payType = b.getAttribute('data-pay'); rpKeep(); draw(); }; });
-    Array.prototype.forEach.call(m.querySelectorAll('[data-word]'), function (b) { b.onclick = function () { var w = b.getAttribute('data-word'); p.repair = (p.repair ? p.repair.replace(/\s+$/, '') + ', ' : '') + w; rpKeep(); draw(); }; });
-    Array.prototype.forEach.call(m.querySelectorAll('[data-pq]'), function (b) {
+    Array.prototype.forEach.call(m.querySelectorAll('[data-k]'), function (el) {
+      el.oninput = el.onchange = function () { p[el.getAttribute('data-k')] = el.value; rpKeep(); };
+    });
+    var cu = $('rpCust');
+    if (cu && p.mode === 'new') cu.onblur = function () { if (!S.rpMc || S.rpMc.c !== (p.customer || '').trim()) { p.machineRow = 0; rpMcLoad(); draw(); } };
+    Array.prototype.forEach.call(m.querySelectorAll('[data-eng]'), function (b) {
       b.onclick = function () {
-        var v = b.getAttribute('data-pq').split('|'), i = Number(v[0]);
-        if (v[1] === 'x') p.parts.splice(i, 1); else p.parts[i].qty = Math.max(1, (Number(p.parts[i].qty) || 1) + Number(v[1]));
+        var n = b.getAttribute('data-eng'), i = p.engineers.indexOf(n);
+        if (i >= 0) { if (!admin() && n === (S.home && S.home.name)) { toast('본인은 뺄 수 없어요.'); return; } p.engineers.splice(i, 1); } else p.engineers.push(n);
         rpKeep(); draw();
       };
     });
-    var pgo = $('rpPgo');
-    if (pgo) {
-      var find = function () {
-        var q = $('rpPq').value.trim(); if (q.length < 2) { toast('두 글자 이상 넣어 주세요.'); return; }
-        $('rpPres').innerHTML = '<div class="s">찾는 중...</div>';
+    Array.prototype.forEach.call(m.querySelectorAll('[data-visit]'), function (b) { b.onclick = function () { p.visit = b.getAttribute('data-visit') === '1'; rpKeep(); draw(); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-mc]'), function (b) {
+      b.onclick = function () {
+        var row = Number(b.getAttribute('data-mc')), it = S.rpMc.items.filter(function (x) { return x.row === row; })[0];
+        if (p.machineRow === row) p.machineRow = 0; else { p.machineRow = row; p.machine = MACH.indexOf(it.type) >= 0 ? it.type : '기타'; p.model = it.model || p.model; }
+        rpKeep(); draw();
+      };
+    });
+    var mn = $('rpMcNew'); if (mn) mn.onclick = function () { if (!(p.customer || '').trim()) { toast('고객명을 먼저 넣어 주세요.'); return; } S.rpNewMc = !S.rpNewMc; draw(); };
+    var mx = $('mcX'); if (mx) mx.onclick = function () { S.rpNewMc = false; draw(); };
+    var mo = $('mcOk'); if (mo) mo.onclick = function () {
+      var t = $('mcT').value, md = $('mcM').value.trim(), yr = $('mcY').value.replace(/[^0-9]/g, '');
+      mo.disabled = true; mo.textContent = '등록 중...';
+      post({ a: 'mc_add', customer: p.customer, phone: p.phone, type: t, model: md, year: yr }).then(function (r) {
+        if (!r.ok) { mo.disabled = false; mo.textContent = '등록'; toast(r.error || '등록 실패'); return; }
+        S.rpNewMc = false; S.rpMc = { c: p.customer.trim(), items: r.items };
+        var last = r.items.filter(function (x) { return x.type === t && x.model === md; }).pop() || r.items[r.items.length - 1];
+        if (last) { p.machineRow = last.row; p.machine = t; p.model = md || p.model; }
+        rpKeep(); toast('기계를 등록했어요.'); draw();
+      });
+    };
+    var rf = $('rpFind'); if (rf) rf.onclick = function () {
+      var q = (p.customer || '').trim(); if (q.length < 2) { toast('고객명을 두 글자 이상 넣어 주세요.'); return; }
+      $('rpFound').innerHTML = '<div class="s">찾는 중...</div>';
+      post({ a: 'cust', q: q }).then(function (r) {
+        if (!r.ok || !r.items.length) { $('rpFound').innerHTML = '<div class="s">기존 기록이 없어요. 새 손님으로 적어 주세요.</div>'; return; }
+        S.rpCuL = r.items;
+        $('rpFound').innerHTML = '<div class="list">' + r.items.slice(0, 8).map(function (c, i) { return '<button type="button" data-cpick="' + i + '"><span>' + esc(c.name) + '<br><small>' + esc([c.phone, c.region].filter(Boolean).join(' · ')) + '</small></span><small>고르기</small></button>'; }).join('') + '</div>';
+        Array.prototype.forEach.call($('rpFound').querySelectorAll('[data-cpick]'), function (b) {
+          b.onclick = function () { var c = S.rpCuL[Number(b.getAttribute('data-cpick'))]; p.customer = c.name; p.phone = c.phone || p.phone; p.region = c.region || p.region; p.machineRow = 0; rpKeep(); rpMcLoad(); draw(); };
+        });
+      });
+    };
+    // STEP 2 비용
+    var fee = $('rpFee'); if (fee) fee.oninput = function () { p.tripFee = Number(fee.value.replace(/[^0-9]/g, '')) || 0; rpSums(); rpKeep(); };
+    Array.prototype.forEach.call(m.querySelectorAll('[data-pay]'), function (b) { b.onclick = function () { p.payType = b.getAttribute('data-pay'); rpKeep(); draw(); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-pn]'), function (el) { el.oninput = function () { p.parts[Number(el.getAttribute('data-pn'))].name = el.value; rpKeep(); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-pp]'), function (el) { el.oninput = function () { p.parts[Number(el.getAttribute('data-pp'))].price = Number(el.value.replace(/[^0-9]/g, '')) || 0; rpSums(); rpKeep(); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-pq]'), function (el) { el.oninput = function () { p.parts[Number(el.getAttribute('data-pq'))].qty = Math.max(1, Number(el.value.replace(/[^0-9]/g, '')) || 1); rpSums(); rpKeep(); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-px]'), function (b) { b.onclick = function () { p.parts.splice(Number(b.getAttribute('data-px')), 1); S.rpSi = -1; rpKeep(); draw(); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-ps]'), function (b) {
+      b.onclick = function () {
+        var i = Number(b.getAttribute('data-ps')), q = (p.parts[i].name || '').trim();
+        if (q.length < 2) { toast('부품명이나 품번을 두 글자 이상 넣고 🔍를 눌러 주세요.'); return; }
+        S.rpSi = i; draw();
         post({ a: 'parts', q: q }).then(function (r) {
-          if (!r.ok || !r.matches.length) { $('rpPres').innerHTML = '<div class="s">' + esc(r.error || '못 찾았어요.') + '</div>'; return; }
+          var box = $('rpPres'); if (!box || S.rpSi !== i) return;
+          if (!r.ok || !r.matches.length) { box.innerHTML = '<div class="s">' + esc(r.error || '못 찾았어요.') + ' 이름 · 가격을 직접 넣어도 돼요.</div>'; return; }
           S.rpRes = r.matches;
-          $('rpPres').innerHTML = '<div class="list">' + r.matches.slice(0, 12).map(function (x, i) {
-            return '<button data-padd="' + i + '" style="min-height:52px"><span>' + esc(x.name) + '<br><small>' + esc([x.code, x.spec, x.stock != null ? '재고 ' + x.stock : ''].filter(Boolean).join(' · ')) + '</small></span><small>' + won(x.price) + '원 ＋</small></button>';
+          box.innerHTML = '<div class="list">' + r.matches.slice(0, 12).map(function (x, k) {
+            return '<button type="button" data-padd="' + k + '" style="min-height:52px"><span>' + esc(x.name) + '<br><small>' + esc([x.code, x.spec, x.stock != null ? '재고 ' + x.stock : ''].filter(Boolean).join(' · ')) + '</small></span><small>' + won(x.price) + '원</small></button>';
           }).join('') + '</div>';
-          Array.prototype.forEach.call($('rpPres').querySelectorAll('[data-padd]'), function (b) {
-            b.onclick = function () { var x = S.rpRes[Number(b.getAttribute('data-padd'))]; p.parts.push({ name: x.name, code: x.code || '', spec: x.spec || '', price: Number(x.price) || 0, qty: 1 }); rpKeep(); draw(); toast(x.name + ' 추가'); };
+          Array.prototype.forEach.call(box.querySelectorAll('[data-padd]'), function (bb) {
+            bb.onclick = function () { var x = S.rpRes[Number(bb.getAttribute('data-padd'))], it = p.parts[i]; it.name = x.name; it.code = x.code || ''; it.spec = x.spec || ''; it.price = Number(x.price) || 0; S.rpSi = -1; rpKeep(); draw(); };
           });
         });
       };
-      pgo.onclick = find; $('rpPq').onkeydown = function (e) { if (e.key === 'Enter') find(); };
-    }
-    var padd = $('rpPadd'); if (padd) padd.onclick = function () {
-      var n = $('rpPn').value.trim(), pr = Number($('rpPp').value.replace(/[^0-9]/g, '')) || 0;
-      if (!n) { toast('부품 이름을 넣어 주세요.'); return; }
-      p.parts.push({ name: n, price: pr, qty: 1 }); rpKeep(); draw();
-    };
-    var rf = $('rpFind'); if (rf) rf.onclick = function () {
-      var q = (p.customer || '').trim(); if (q.length < 2) { toast('손님 이름을 두 글자 이상 넣어 주세요.'); return; }
-      $('rpFound').innerHTML = '<div class="s">찾는 중...</div>';
-      post({ a: 'cust', q: q }).then(function (r) {
-        if (!r.ok || !r.items.length) { $('rpFound').innerHTML = '<div class="s">못 찾았어요. 그대로 새 손님으로 적어 주세요.</div>'; return; }
-        S.rpCu = r.items;
-        $('rpFound').innerHTML = '<div class="list">' + r.items.slice(0, 8).map(function (c, i) { return '<button data-cpick="' + i + '"><span>' + esc(c.name) + '<br><small>' + esc([c.phone, c.region, c.lastMachine].filter(Boolean).join(' · ')) + '</small></span><small>고르기</small></button>'; }).join('') + '</div>';
-        Array.prototype.forEach.call($('rpFound').querySelectorAll('[data-cpick]'), function (b) {
-          b.onclick = function () { var c = S.rpCu[Number(b.getAttribute('data-cpick'))]; p.customer = c.name; p.phone = c.phone || ''; p.region = c.region || ''; if (!p.machine && c.lastMachine) p.machine = String(c.lastMachine).split(' ')[0]; rpKeep(); draw(); };
+    });
+    var pa = $('rpPadd'); if (pa) pa.onclick = function () { p.parts.push({ name: '', price: 0, qty: 1 }); rpKeep(); draw(); var ins = m.querySelectorAll('[data-pn]'); if (ins.length) ins[ins.length - 1].focus(); };
+    Array.prototype.forEach.call(m.querySelectorAll('[data-paste]'), function (b) { b.onclick = function () { S.rpPaste = b.getAttribute('data-paste'); draw(); var t = $('rpPaste'); if (t) t.focus(); }; });
+    var px = $('rpPx'); if (px) px.onclick = function () { S.rpPaste = ''; draw(); };
+    var pg = $('rpPgo'); if (pg) pg.onclick = function () {
+      var mode = S.rpPaste, lines = pasteLines($('rpPaste').value, mode);
+      if (!lines.length) { toast('인식된 줄이 없어요. 형식을 확인해 주세요.'); return; }
+      pg.disabled = true; pg.textContent = lines.length + '개 찾는 중...';
+      post({ a: 'parts_batch', list: lines.map(function (x) { return x.key; }) }).then(function (r) {
+        var found = 0, res = (r && r.ok && r.results) || [];
+        lines.forEach(function (x, k) {
+          var f = res[k];
+          if (f && f.found) { found++; p.parts.push({ name: f.name, spec: f.spec || '', code: f.code || '', price: x.price > 0 ? x.price : (Number(f.price) || 0), qty: x.qty }); }
+          else p.parts.push({ name: x.key, price: x.price || 0, qty: x.qty });
         });
+        S.rpPaste = ''; rpKeep(); draw();
+        toast(lines.length + '개 추가 · ' + found + '개 자동조회' + (lines.length - found ? ' · ' + (lines.length - found) + '개는 🔍로 다시 찾아 주세요' : ''));
       });
     };
-    // 서명
+    // STEP 3 사진 · 서명
+    var np = $('npIn'); if (np) np.onchange = function () {
+      var list = Array.prototype.slice.call(np.files || []), left = 5 - p.photos.length;
+      if (list.length > left) { toast(left + '장만 더 넣을 수 있어요.'); list = list.slice(0, left); }
+      var k = 0, nx = function () { if (k >= list.length) { draw(); return; } shrink(list[k]).then(function (d) { p.photos.push(d); k++; nx(); }).catch(function () { k++; nx(); }); };
+      toast('사진 줄이는 중...'); nx();
+    };
+    Array.prototype.forEach.call(m.querySelectorAll('[data-npx]'), function (b) { b.onclick = function () { p.photos.splice(Number(b.getAttribute('data-npx')), 1); draw(); }; });
+    var ns = $('rpNoSign'); if (ns) ns.onchange = function () { p.noSign = ns.checked; rpKeep(); };
     var cv = $('rpSign');
     if (cv) {
-      var ctx = cv.getContext('2d'); ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.strokeStyle = '#111';
+      var ctx = cv.getContext('2d'); ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
       if (p.sign) { var im = new Image(); im.onload = function () { ctx.drawImage(im, 0, 0); }; im.src = p.sign; }
-      var drawing = false;
-      var pt = function (e) { var r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; };
+      var drawing = false, pt = function (e) { var r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; };
       cv.onpointerdown = function (e) { drawing = true; cv.setPointerCapture(e.pointerId); var q = pt(e); ctx.beginPath(); ctx.moveTo(q.x, q.y); };
       cv.onpointermove = function (e) { if (!drawing) return; var q = pt(e); ctx.lineTo(q.x, q.y); ctx.stroke(); };
-      cv.onpointerup = cv.onpointercancel = function () { if (!drawing) return; drawing = false; p.sign = cv.toDataURL('image/png'); };
-      $('rpSignClr').onclick = function () { ctx.clearRect(0, 0, cv.width, cv.height); p.sign = ''; };
+      cv.onpointerup = cv.onpointercancel = function () { if (!drawing) return; drawing = false; p.sign = cv.toDataURL('image/png'); rpKeep(); };
+      $('rpSignClr').onclick = function () { ctx.clearRect(0, 0, cv.width, cv.height); p.sign = ''; rpKeep(); };
     }
+    // 아래 버튼
+    var pv = $('rpPrev'); if (pv) pv.onclick = function () { if (p.step === 1) { rpKeep(); go('mine'); return; } p.step--; S.rpSi = -1; S.rpPaste = ''; rpKeep(); window.scrollTo(0, 0); draw(); };
+    var bk = $('rpBack'); if (bk) bk.onclick = function () { go('mine'); };
+    var hm = $('rpHome'); if (hm) hm.onclick = function () { S.rp = null; go('mine'); };
+    var nt = $('rpNext'); if (nt) nt.onclick = function () { if (!rpCheck(p.step)) return; p.step++; S.rpSi = -1; S.rpPaste = ''; rpKeep(); window.scrollTo(0, 0); draw(); };
     var sg = $('rpStartGo'); if (sg) sg.onclick = function () {
-      if (!(p.customer || '').trim()) { toast(p.type === '중고' ? '중고 기계 이름을 넣어 주세요.' : '손님 이름을 넣어 주세요.'); return; }
+      if (!(p.customer || '').trim()) { toast(p.type === '중고' ? '기계명을 넣어 주세요.' : '고객명을 넣어 주세요.'); return; }
+      if (p.type !== '중고' && (!(p.region || '').trim() || !(p.phone || '').trim())) { toast('지역과 전화번호를 넣어 주세요.'); return; }
+      if (!p.engineers.length) { toast('담당기사를 골라 주세요.'); return; }
       sg.disabled = true; sg.textContent = '시작하는 중...';
-      post({ a: 'tr_start', type: p.type, uid: p.uid, customer: p.customer, phone: p.phone, region: p.region, machine: p.machine, model: p.model, memo: p.memo }).then(function (r) {
-        if (!r.ok) { sg.disabled = false; sg.textContent = '시작 (수리중으로)'; toast(r.error || '못 했어요.'); return; }
-        toast('시작했어요. 「내 일」 에 들어갔어요.'); loadHome(); rpOpen(r.rk);
+      post({ a: 'tr_start', type: p.type, uid: p.uid, engineers: p.engineers, customer: p.customer, phone: p.phone, region: p.region, machine: p.machine, model: p.model, memo: p.memo }).then(function (r) {
+        if (!r.ok) { sg.disabled = false; sg.textContent = '시작 (수리중) →'; toast(r.error || '못 했어요.'); return; }
+        toast('시작했어요. 「내 일」에 들어갔어요.'); loadHome(); rpOpen(r.rk);
       });
     };
-    var body = function () { return { rk: p.rk, uid: p.uid, customer: p.customer, phone: p.phone, region: p.region, machine: p.machine, model: p.model, repair: p.repair, tripFee: Number(p.tripFee) || 0, payType: p.payType, parts: p.parts, hours: p.hours, visit: p.visit, noSign: p.noSign, sign: p.sign }; };
     var sv = $('rpSave'); if (sv) sv.onclick = function () {
       sv.disabled = true; toast('저장하는 중...');
-      var b = body(); b.a = 'tr_save';
+      var b = rpBody(); b.a = 'tr_save';
       post(b).then(function (r) { sv.disabled = false; if (r.ok) { rpForget(); toast('임시저장했어요.' + (r.stockWarn ? ' ' + r.stockWarn : '')); } else toast('저장 실패: ' + (r.error || '') + ' — 이 폰에는 남아 있어요.'); });
     };
     var dn = $('rpDone'); if (dn) dn.onclick = function () {
-      var trip = p.type === '출장';
-      if (!(p.repair || '').trim()) { toast('수리 내용을 적어 주세요.'); return; }
-      if (p.mode === 'new' && (!(p.customer || '').trim() || !(p.machine || '').trim())) { toast('손님 이름과 기종을 넣어 주세요.'); return; }
-      if (trip && !p.sign && !p.noSign) { toast('손님 서명을 받아 주세요.'); return; }
-      if (!confirm('합계 ' + won((Number(p.tripFee) || 0) + rpPartsSum()) + '원으로 수리 완료할까요?')) return;
+      if (rpTrip() && !p.sign && !p.noSign) { toast('고객 서명을 받아 주세요.'); return; }
       dn.disabled = true; dn.textContent = '저장하는 중...';
-      var b = body(); b.a = p.mode === 'new' ? 'tr_new' : 'tr_done';
+      var b = rpBody(); b.a = p.mode === 'new' ? 'tr_new' : 'tr_done';
       post(b).then(function (r) {
-        if (!r.ok) { dn.disabled = false; dn.textContent = '✔ 수리 완료 · 저장'; toast('저장 실패: ' + (r.error || '') + ' — 입력한 건 이 폰에 남아 있어요. 다시 눌러 주세요.'); rpKeep(); return; }
+        if (!r.ok) { dn.disabled = false; dn.textContent = rpTrip() ? '서명 완료 · 저장' : '완료 · 저장'; rpKeep(); toast('저장 실패: ' + (r.error || '') + ' — 입력한 건 이 폰에 남아 있어요. 다시 눌러 주세요.'); return; }
         rpForget();
-        toast(r.finalized === false ? '저장했어요. 경리부 확인을 기다려요.' : '수리 완료로 저장했어요.' + (r.stockWarn ? ' ' + r.stockWarn : ''));
-        S.rp = null; loadHome(); go('mine');
+        p.done = { wait: r.finalized === false, warn: r.stockWarn || '' }; p.step = 4;
+        var ph = (p.photos || []).slice(), rk = r.key || p.rk;
+        if (ph.length && rk) { p.done.ph = '사진 ' + ph.length + '장 올리는 중...'; rpUpPhotos(rk, ph, function (fail) { p.done.ph = fail ? fail + '장 실패 — 「내 일」 카드 📷에서 다시 올려 주세요.' : '사진 ' + ph.length + '장 올렸어요.'; p.photos = []; if (S.tab === 'rep') draw(); loadHome(); }); }
+        else loadHome();
+        window.scrollTo(0, 0); draw();
       });
     };
   }
