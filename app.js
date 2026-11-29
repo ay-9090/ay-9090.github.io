@@ -4,6 +4,11 @@
  */
 (function () {
   'use strict';
+  /* 2026-11-29 「고객앱 설치」 문자 링크(?i=1, 새 문자는 &t=…) → 고객앱 /app/ (인증 · 내 기계) */
+  (function () {
+    var q0 = new URLSearchParams(location.search);
+    if (q0.get('i') === '1') { location.replace('/app/' + (q0.get('t') ? '?t=' + encodeURIComponent(q0.get('t')) : '')); throw 0; }
+  })();
   var API = 'https://script.google.com/macros/s/AKfycbzqba8hKPS6CQFwZhgsP9z9tAmQT9g5W6Actuaok_hBUyUeFrdknsGMENH8WPg4E_yY/exec';
   var SITE = 'https://ay-9090.github.io/';
   var CLS = {
@@ -47,6 +52,8 @@
     window.scrollTo(0, 0);
     if (v !== 'home' && history.state !== v) history.pushState(v, '');
   }
+  /* 고객앱 「이 기계 보상가는?」 → ?go=trade */
+  setTimeout(function () { if (new URLSearchParams(location.search).get('go') === 'trade') go('trade'); }, 0);
   window.addEventListener('popstate', function (e) { var v = e.state; VIEWS.forEach(function (x) { $('v-' + x).classList.toggle('hide', x !== (v || 'home')); }); });
   document.querySelectorAll('[data-go]').forEach(function (b) { b.addEventListener('click', function () { go(b.getAttribute('data-go')); }); });
 
