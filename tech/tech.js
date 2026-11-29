@@ -474,7 +474,7 @@
           if (p === null) return; amt = Number(String(p).replace(/[^0-9]/g, '')) || 0; if (!amt) return;
         } else if (!confirm(won(amt) + '원 → ' + o.c.label + '\n입금 처리할까요?')) return;
         b.disabled = true; toast('처리하는 중...');
-        post({ a: 'appr_bank_apply', sess: ls('ayt_ap'), rn: o.x.rn, key: o.x.key, c: o.c, amt: amt }).then(function (r) {
+        post({ a: 'appr_bank_apply', sess: ls('ayt_ap'), rn: o.x.rn, bk: o.x.key, c: o.c, amt: amt }).then(function (r) {
           toast(r.ok ? '입금 처리했어요. ' + (r.msg || '') : ('실패: ' + (r.error || ''))); S.bkF = null; loadBank();
         });
       };
@@ -482,7 +482,7 @@
     Array.prototype.forEach.call(m.querySelectorAll('[data-bkfind]'), function (b) {
       b.onclick = function () {
         var i = Number(b.getAttribute('data-bkfind')), x = S.bk.items[i], q = $('bkq' + i).value.trim();
-        post({ a: 'appr_bank_find', sess: ls('ayt_ap'), rn: x.rn, key: x.key, q: q }).then(function (r) {
+        post({ a: 'appr_bank_find', sess: ls('ayt_ap'), rn: x.rn, bk: x.key, q: q }).then(function (r) {
           if (!r.ok) { toast(r.error || '못 찾았어요.'); return; }
           if (!r.cands.length) { toast('「' + q + '」 미수가 없어요.'); return; }
           S.bkF = { i: i, cands: r.cands }; draw();
@@ -493,7 +493,7 @@
       b.onclick = function () {
         var x = S.bk.items[Number(b.getAttribute('data-bkno'))];
         var why = prompt('왜 무시할까요? (예: 개인 돈, 이미 처리함)', '미수 아님'); if (why === null) return;
-        post({ a: 'appr_bank_ignore', sess: ls('ayt_ap'), rn: x.rn, key: x.key, why: why }).then(function (r) { toast(r.ok ? '무시했어요.' : (r.error || '')); loadBank(); });
+        post({ a: 'appr_bank_ignore', sess: ls('ayt_ap'), rn: x.rn, bk: x.key, why: why }).then(function (r) { toast(r.ok ? '무시했어요.' : (r.error || '')); loadBank(); });
       };
     });
     var te = $('toErr'); if (te) te.onclick = function () { go('err'); };
