@@ -271,9 +271,9 @@
     Array.prototype.forEach.call(m.querySelectorAll('[data-mi]'), function (b) { b.onclick = function () { var i = Number(b.getAttribute('data-mi')); bk.mi = bk.mi === i ? -1 : i; bk.form = ''; draw(); }; });
     if ((g = $('mcEdit'))) g.onclick = function (e) { e.preventDefault(); bk.form = 'edit'; draw(); };
     if ((g = $('mcAdd'))) g.onclick = function () { bk.form = 'add'; bk.mi = -1; draw(); };
-    if ((g = $('bkSym'))) g.oninput = function () { bk.sym = g.value; };
+    if ((g = $('bkSym'))) g.oninput = function () { bk.sym = this.value; };
     Array.prototype.forEach.call(m.querySelectorAll('[data-when]'), function (b) { b.onclick = function () { bk.when = b.getAttribute('data-when'); draw(); }; });
-    if ((g = $('bkDate'))) g.onchange = function () { bk.date = g.value; };
+    if ((g = $('bkDate'))) g.onchange = function () { bk.date = this.value; };
     var addPh = function (inp) {
       var list = Array.prototype.slice.call(inp.files || []), left = 5 - bk.photos.length;
       if (list.length > left) { toast(left + '장만 더 넣을 수 있어요.'); list = list.slice(0, left); }
