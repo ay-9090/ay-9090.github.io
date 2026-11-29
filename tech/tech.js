@@ -110,6 +110,9 @@
     if (mode === 'req') {
       h += '<button class="b r" data-pick="' + x.row + '|' + esc(x.rk) + '">' + (x.type === '입고' ? '내가 맡을게요' : '내가 갈게요') + '</button>';
     } else {
+      if (x.needAck) h += '<div class="note" style="background:#fff7ed;border-color:#fdba74"><b>📋 경리부가 맡겨 준 일이에요.</b> 확인을 눌러야 알림이 멈춰요.</div>' +
+        '<div class="btns" style="grid-template-columns:1.4fr 1fr"><button class="b p" data-ack="' + x.row + '|' + esc(x.rk) + '">✔ 확인 (갈게요)</button><button class="b" style="color:#b91c1c" data-rej="' + x.row + '|' + esc(x.rk) + '">거절</button></div>';
+      if (x.cph) h += '<button class="b" data-phc="' + esc(x.rk) + '" style="min-height:40px">🖼 손님이 보낸 사진 ' + x.cph + '장</button>' + (S.phcRk === x.rk ? vPhc() : '');
       h += '<div class="btns">' +
         (x.phone ? '<a class="b" href="tel:' + esc(x.phone) + '">📞 전화</a>' : '<span></span>') +
         (x.region && x.type === '출장' ? '<a class="b" target="_blank" rel="noopener" href="https://map.naver.com/p/search/' + encodeURIComponent(x.region) + '">🗺 길찾기</a>' : '<span></span>') +
@@ -586,6 +589,15 @@
     };
     next();
   }
+  /* 손님이 고객앱 예약 때 보낸 사진 (RepairPhoto.gs rpCustThumbs_) — 맡기 전에도 보기 */
+  function vPhc() {
+    var r = S.phc;
+    if (!r) return '<div class="s">불러오는 중...</div>';
+    if (!r.ok) return '<div class="s">' + esc(r.error || '못 불러왔어요.') + '</div>';
+    return '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:6px 0">' + r.items.map(function (p) {
+      return p.src ? '<img src="' + p.src + '" alt="손님이 보낸 사진" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px">' : '<div class="s">사진</div>';
+    }).join('') + '</div>';
+  }
   /* ───── 수리 요청 — 많아도 쭉 내려 보기 쉽게: 날짜별 묶음 · 한 건 두 줄 · 누르면 펼침 ───── */
   function dayLabel(d, today) {
     if (!d) return '날짜 없음';
@@ -601,10 +613,11 @@
     var h = '<div class="rq' + (open ? ' op' : '') + '"><div class="rq1" data-open="' + esc(id) + '">' +
       '<div class="rqm"><div class="rqt"><span class="tag k-' + esc(x.type) + '">' + esc(x.type) + '</span> ' + esc(x.customer || '(이름 없음)') + ' <span class="rqk">' + esc(x.machine) + '</span></div>' +
       '<div class="rqs">' + esc([x.time, x.region, (x.repair || x.memo || '').slice(0, 30)].filter(Boolean).join(' · ')) + '</div></div>' +
-      '<button class="rqb" data-pick="' + esc(id) + '">' + (x.type === '입고' ? '맡기' : '갈게요') + '</button></div>';
+      (S.home && S.home.canPick === false ? '' : '<button class="rqb" data-pick="' + esc(id) + '">' + (x.type === '입고' ? '맡기' : '갈게요') + '</button>') + '</div>';
     if (open) {
       h += '<div class="rq2">' + (x.repair ? '<div class="m">' + esc(x.repair) + '</div>' : '') + (x.memo ? '<div class="s">메모: ' + esc(x.memo) + '</div>' : '') +
-        '<div class="btns" style="grid-template-columns:1fr 1fr">' + (x.phone ? '<a class="b" href="tel:' + esc(x.phone) + '">📞 전화</a>' : '<span></span>') +
+        (x.cph ? '<button class="b" data-phc="' + esc(x.rk) + '" style="min-height:40px">🖼 손님이 보낸 사진 ' + x.cph + '장</button>' + (S.phcRk === x.rk ? vPhc() : '') : '') +
+        '<div class="btns" style="grid-template-columns:1fr 1fr">' + (x.phone ? (x.masked ? '<span class="b" style="color:#5b616b">📞 ' + esc(x.phone) + '<br><small>맡으면 보여요</small></span>' : '<a class="b" href="tel:' + esc(x.phone) + '">📞 전화</a>') : '<span></span>') +
         (x.region ? '<a class="b" target="_blank" rel="noopener" href="https://map.naver.com/p/search/' + encodeURIComponent(x.region) + '">🗺 길찾기</a>' : '<span></span>') + '</div></div>';
     }
     return h + '</div>';
@@ -725,7 +738,7 @@
       return '<button data-cu="' + i + '"><span>' + esc(c.name) + '<br><small>' + esc([c.phone, c.region, c.lastMachine].filter(Boolean).join(' · ')) + '</small></span><small>›</small></button>';
     }).join('') + '</div>';
   }
-  /* ───── 승인함 (사장님) — OwnerApp.gs. 승인 비밀번호 한 번 → 6시간 ───── */
+  /* ───── 승인함 (사장님) — OwnerApp.gs. 승인 비밀번호 한 번 → 30일 (2026-11-29) ───── */
   function loadApprCount() { if (!admin()) return; post({ a: 'appr_count' }).then(function (r) { if (r.ok) { S.apN = r.n; drawNav(); } }); }
   function loadAppr() {
     if (!ls('ayt_ap')) { S.ap = { needPin: true }; draw(); return; }
@@ -851,7 +864,7 @@
   function bankCand(i, j) { var x = S.bk.items[i]; var c = (S.bkF && S.bkF.i === i) ? S.bkF.cands : x.cands; return { x: x, c: c[j] }; }
   function vAppr() {
     var r = S.ap;
-    if (r && r.needPin) return '<div class="card"><div class="t">🔒 승인 비밀번호</div><p class="s" style="margin:0">돈 · 확정이 바뀌는 일이라 한 번 더 확인해요. 이 폰에서 6시간 유지돼요.</p>' +
+    if (r && r.needPin) return '<div class="card"><div class="t">🔒 승인 비밀번호</div><p class="s" style="margin:0">돈 · 확정이 바뀌는 일이라 한 번 더 확인해요. 이 폰에서 30일 유지돼요.</p>' +
       '<input class="in" id="apPin" type="password" inputmode="numeric" autocomplete="off" placeholder="승인 비밀번호"><button class="big" id="apGo">열기</button><div class="er" id="apEr"></div></div>';
     if (!r) return '<div class="empty">불러오는 중...</div>';
     if (!r.ok) return '<div class="empty">' + esc(r.error || '못 불러왔어요.') + '</div>';
@@ -1053,6 +1066,28 @@
       };
     });
     opBind(m);
+    Array.prototype.forEach.call(m.querySelectorAll('[data-ack]'), function (b) {
+      b.onclick = function () {
+        var v = b.getAttribute('data-ack').split('|'); b.disabled = true;
+        post({ a: 'ack', row: v[0], rk: v[1] }).then(function (r) { toast(r.ok ? '확인했어요. 알림이 멈춰요.' : (r.error || '못 했어요.')); loadHome(); });
+      };
+    });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-rej]'), function (b) {
+      b.onclick = function () {
+        if (!confirm('거절할까요? 다른 기사님 · 사장님께 다시 알림이 가요.')) return;
+        var v = b.getAttribute('data-rej').split('|'); b.disabled = true;
+        post({ a: 'reject', row: v[0], rk: v[1] }).then(function (r) { toast(r.ok ? '거절했어요. 수리 요청으로 돌아갔어요.' : (r.error || '못 했어요.')); loadHome(); });
+      };
+    });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-phc]'), function (b) {
+      b.onclick = function (e) {
+        if (e) e.stopPropagation();
+        var rk = b.getAttribute('data-phc');
+        if (S.phcRk === rk) { S.phcRk = ''; draw(); return; }
+        S.phcRk = rk; S.phc = null; draw();
+        post({ a: 'phc_list', rk: rk }).then(function (r) { if (S.phcRk === rk) { S.phc = r; draw(); } });
+      };
+    });
     var dg = $('devGo'); if (dg) dg.onclick = function () { S.dev = 1; draw(); post({ a: 'appr_dev', sess: ls('ayt_ap') }).then(function (r) { if (r.needPin) { ls('ayt_ap', null); loadAppr(); return; } S.dev = r; draw(); }); };
     Array.prototype.forEach.call(m.querySelectorAll('[data-devk]'), function (b) {
       b.onclick = function () {
