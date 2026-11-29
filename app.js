@@ -25,6 +25,10 @@
   if (/^[A-Za-z0-9]{3,8}$/.test(q.get('r') || '')) st.ref = q.get('r');
   if (!st.code && !st.ref) st.code = store('ay_code');   // 홈 화면 아이콘으로 열 때
   if (st.code) store('ay_code', st.code);
+  /* 2026-11-29 통화 후 · 부재중 문자 「안동얀마 고객앱 설치」 링크 (?i=1) — 맨 위에 「홈 화면에 추가」 (이미 앱으로 열었으면 안 보임) */
+  var standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  if (q.get('i') === '1') store('ay_inst', '1');
+  st.inst = !standalone && store('ay_inst') === '1';
 
   /* ---------- 서버 ---------- */
   function get(params) {
@@ -55,7 +59,7 @@
       st.known = true; st.yanmar = !!r.yanmar; st.name = r.name || '';
       if (st.name) $('hello').textContent = st.name + '님, 반갑습니다';
       $('hello-sub').textContent = '궁금하신 것을 하나 눌러 보세요. 이름 · 번호는 따로 적지 않으셔도 됩니다.';
-      $('app-btn').classList.toggle('hide', !st.yanmar);
+      $('app-btn').classList.toggle('hide', !st.yanmar && !st.inst);
       showWho();
     }).catch(function () { showWho(); });
   }
@@ -82,6 +86,14 @@
     $('a2hs').classList.remove('hide');
   });
   $('a2hs-close').addEventListener('click', function () { $('a2hs').classList.add('hide'); });
+  if (st.inst) {   // 설치 링크로 왔으면 맨 위로 올리고 글자를 「고객앱 설치」 로
+    var ab = $('app-btn'), pad = document.querySelector('#v-home .pad');
+    ab.querySelector('b').textContent = '📱 안동얀마 고객앱 설치하기';
+    ab.querySelector('.small').textContent = '누르면 휴대폰 첫 화면에 얀마 아이콘이 생겨요';
+    if (pad && pad.parentNode) pad.parentNode.insertBefore(ab, pad.nextSibling);
+    ab.style.margin = '0 16px 8px';
+    ab.classList.remove('hide');
+  }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(function () {});
 
   /* ---------- 보상가 · 위탁 ---------- */
