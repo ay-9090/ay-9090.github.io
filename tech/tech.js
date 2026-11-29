@@ -16,7 +16,8 @@
     { id: 'err', label: '에러코드', icon: '⚠️', title: '에러코드' },
     { id: 'sales', label: '매출', icon: '📊', title: '매출' }
   ];
-  var MORE = { id: 'more', label: '더보기', icon: '☰', title: '더보기' };   // 맨 위 ☰ 버튼으로
+  var MORE = { id: 'more', label: '더보기', icon: '☰', title: '더보기' };
+  var SOLVE = { id: 'solve', label: '해결 기록', icon: '📒', title: '📒 해결 기록' };   // 맨 위 ☰ 버튼으로
   var APPR = { id: 'appr', label: '승인함', icon: '✅', title: '승인함' };
   /* 2026-11-29 관리자(사장님)는 에러코드 자리에 승인함 — 에러코드는 ☰ 안으로 */
   function tabs() { return admin() ? TABS.map(function (t) { return t.id === 'err' ? APPR : t; }) : TABS; }
@@ -80,12 +81,13 @@
     Array.prototype.forEach.call(n.querySelectorAll('button'), function (b) { b.onclick = function () { go(b.getAttribute('data-t')); }; });
   }
   function go(t) {
-    S.tab = t; var d = TABS.concat([MORE, APPR]).filter(function (x) { return x.id === t; })[0];
+    S.tab = t; var d = TABS.concat([MORE, APPR, SOLVE]).filter(function (x) { return x.id === t; })[0];
     if (t === 'sales' && !admin()) d = { title: '내 매출' };
     $('hdT').textContent = d.title; drawNav(); window.scrollTo(0, 0); draw();
     if ((t === 'mine' || t === 'req') && !S.busy) loadHome();
     if (t === 'sales') { if (admin() && !S.sWho) loadAll(); else loadSales(); }
     if (t === 'appr') loadAppr();
+    if (t === 'solve' && !S.sv) svLoad();
   }
   function draw() {
     var m = $('main');
@@ -95,6 +97,7 @@
     else if (S.tab === 'cust') m.innerHTML = vCust();
     else if (S.tab === 'err') m.innerHTML = vErr();
     else if (S.tab === 'appr') m.innerHTML = vAppr();
+    else if (S.tab === 'solve') m.innerHTML = vSolve();
     else if (S.tab === 'rep') { try { m.innerHTML = vRep(); } catch (e) { rpForget(); S.rp = null; S.tab = 'mine'; m.innerHTML = vMine(); toast('수리 화면을 못 열었어요. 다시 눌러 주세요.'); } }
     else m.innerHTML = vMore();
     bind();
@@ -344,6 +347,7 @@
         '<canvas id="rpSign" width="600" height="260" style="width:100%;height:180px;border:2px dashed #c9ccd1;border-radius:12px;background:#fff;touch-action:none"></canvas><div class="s">네모 칸에 손가락으로 서명해 주세요.</div>' +
         '<label class="row" style="justify-content:flex-start;gap:8px;font-size:14px"><input type="checkbox" id="rpNoSign"' + (p.noSign ? ' checked' : '') + ' style="width:20px;height:20px"> 서명 없이 (손님이 안 계심)</label></div>';
       else h += '<div class="note">📦 ' + (p.type === '중고' ? '중고' : '입고') + '수리는 서명을 받지 않아요. 저장하면 경리부 「확인할 것」으로 넘어가요.</div>';
+      h += '<label class="row" style="justify-content:flex-start;gap:8px;font-size:15px"><input type="checkbox" id="rpSolve"' + (p.solve ? ' checked' : '') + ' style="width:22px;height:22px"> 📒 해결 기록에도 남기기 <span class="s">(다른 기사님 · 블로그 자료, 손님 이름 · 금액은 안 들어가요)</span></label>';
     } else {
       var d = p.done || {};
       h += '<p class="ew">STEP 4 · 완료</p><h1 class="h1">' + (d.wait ? '저장했어요<br>경리부 확인을 기다려요' : '수리 완료로<br>저장했어요') + '</h1>' +
@@ -386,7 +390,7 @@
   function rpBody() {
     var p = S.rp;
     return { rk: p.rk, uid: p.uid, engineers: p.engineers, customer: p.customer, phone: p.phone, region: p.region, machine: p.machine, model: p.model, machineRow: p.machineRow,
-      repair: p.repair, tripFee: Number(p.tripFee) || 0, payType: p.payType, parts: p.parts, hours: p.hours, visit: !!p.visit, noSign: p.noSign, sign: p.sign };
+      repair: p.repair, tripFee: Number(p.tripFee) || 0, payType: p.payType, parts: p.parts, hours: p.hours, visit: !!p.visit, noSign: p.noSign, sign: p.sign, solve: !!p.solve, symptom: p.memo || '' };
   }
   function rpUpPhotos(rk, list, done) {   // 새 출장 — 저장 뒤 사진 올리기
     var i = 0, fail = 0;
@@ -496,6 +500,7 @@
     };
     Array.prototype.forEach.call(m.querySelectorAll('[data-npx]'), function (b) { b.onclick = function () { p.photos.splice(Number(b.getAttribute('data-npx')), 1); draw(); }; });
     var ns = $('rpNoSign'); if (ns) ns.onchange = function () { p.noSign = ns.checked; rpKeep(); };
+    var sv = $('rpSolve'); if (sv) sv.onchange = function () { p.solve = sv.checked; rpKeep(); };
     var cv = $('rpSign');
     if (cv) {
       var ctx = cv.getContext('2d'); ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
@@ -893,6 +898,78 @@
       loadAppr();
     });
   }
+  /* ───── 📒 해결 기록 (Solve.gs · FixMemo.gs) — 통합앱 「해결 기록」 과 같은 자료. 손님 이름 · 전화 · 금액 없음 ───── */
+  var SV_KINDS = ['', '에러코드', '출장수리', '입고수리', '중고수리', '직접'];
+  function svLoad() {
+    S.sv = 0; draw();
+    post({ a: 'sv_list', q: S.svQ || '', kind: S.svK || '' }).then(function (r) { S.sv = r; if (S.tab === 'solve') draw(); });
+  }
+  function vSolve() {
+    var h = '<div class="row"><input class="in" id="svQ" value="' + esc(S.svQ || '') + '" placeholder="코드 · 모델 · 증상 · 부품 (예: E01, YH400)" autocomplete="off" style="flex:1"><button class="b p" id="svGo" style="min-width:76px;min-height:52px">찾기</button></div>' +
+      '<div class="chips" style="flex-wrap:wrap">' + SV_KINDS.map(function (k) { return '<button class="chip' + ((S.svK || '') === k ? ' on' : '') + '" data-svk="' + k + '">' + (k || '전체') + '</button>'; }).join('') + '</div>' +
+      (S.svF ? svForm() : '<button class="big" id="svNew">✏ 해결 기록 쓰기</button>');
+    var r = S.sv;
+    if (r === 0 || r === undefined) return h + '<div class="empty">불러오는 중...</div>';
+    if (!r || !r.ok) return h + '<div class="empty">' + esc((r && r.error) || '못 불러왔어요.') + '</div>';
+    if (r.books && r.books.length) h += '<h3>📘 책 자료</h3>' + r.books.map(function (b) {
+      return '<div class="card"><div class="t" style="font-size:16px">' + esc(b.code || '') + ' <span class="s">' + esc([b.maker, b.kind].filter(Boolean).join(' · ')) + '</span></div>' +
+        (b.cause ? '<div class="m"><b>원인</b> ' + esc(b.cause) + '</div>' : '') + (b.action ? '<div class="m"><b>조치</b> ' + esc(b.action) + '</div>' : '') + '</div>';
+    }).join('');
+    if (!r.items.length) return h + '<div class="empty">' + (S.svQ ? '「' + esc(S.svQ) + '」 기록이 없어요.' : '아직 기록이 없어요.') + '</div>';
+    h += '<p class="s">' + r.total + '건' + (r.total > r.items.length ? ' (최근 ' + r.items.length + '건)' : '') + '</p>';
+    return h + r.items.map(function (x) {
+      var mine = x.by === ls('ayt_name');
+      return '<div class="card"><div class="row"><span><span class="tag">' + esc(x.kind) + '</span> <b>' + esc([x.code, x.mkind, x.model].filter(Boolean).join(' · ') || '기록') + '</b></span><span class="s">' + esc(x.date) + '</span></div>' +
+        (x.symptom ? '<div class="m"><b>증상</b> ' + esc(x.symptom) + '</div>' : '') + '<div class="m"><b>해결</b> ' + esc(x.fix) + '</div>' +
+        (x.parts ? '<div class="s">부품: ' + esc(x.parts) + '</div>' : '') +
+        (x.photos && x.photos.length ? '<div class="s">' + x.photos.map(function (u, i) { return '<a target="_blank" rel="noopener" href="' + esc(u) + '">📷 사진 ' + (i + 1) + '</a>'; }).join(' · ') + '</div>' : '') +
+        '<div class="row"><span class="s">' + esc(x.by) + (x.edited ? ' · 고침' : '') + '</span>' +
+        (mine ? '<span><button class="b" data-sve="' + esc(x.tag) + '" style="min-height:36px">고치기</button> <button class="b" data-svd="' + esc(x.tag) + '" style="min-height:36px;color:#b91c1c">지우기</button></span>' : '') + '</div></div>';
+    }).join('');
+  }
+  function svForm() {
+    var f = S.svF;
+    return '<div class="card" style="gap:8px"><b>' + (f.tag ? '해결 기록 고치기' : '해결 기록 쓰기') + '</b><div class="s">손님 이름 · 전화 · 금액은 적지 마세요 (블로그 글 자료로도 써요).</div>' +
+      (f.tag ? '' : '<label class="s" for="svM">기종</label><select class="in" id="svM">' + ['', '트랙터', '콤바인', '이앙기', '관리기', '기타'].map(function (t) { return '<option' + (f.mkind === t ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select>') +
+      '<label class="s" for="svMo">모델</label><input class="in" id="svMo" value="' + esc(f.model || '') + '" placeholder="예: YH400">' +
+      '<label class="s" for="svSy">증상</label><textarea class="in" id="svSy" style="min-height:70px;padding:10px">' + esc(f.symptom || '') + '</textarea>' +
+      '<label class="s" for="svFx">해결 방법</label><textarea class="in" id="svFx" style="min-height:100px;padding:10px">' + esc(f.fix || '') + '</textarea>' +
+      '<label class="s" for="svPa">쓴 부품</label><input class="in" id="svPa" value="' + esc(f.parts || '') + '">' +
+      '<div class="s">' + (f.photos || []).map(function (u, i) { return '📷 ' + (i + 1); }).join(' ') + '</div>' +
+      ((f.photos || []).length < 6 ? '<label class="b" style="min-height:44px">📷 사진 넣기<input type="file" accept="image/*" id="svPh" hidden></label>' : '') +
+      '<div class="btns" style="grid-template-columns:1fr 1.4fr"><button class="b" id="svX">닫기</button><button class="b p" id="svOk">저장</button></div></div>';
+  }
+  function svBind(m) {
+    if (S.tab !== 'solve') return;
+    var g = $('svGo');
+    if (g) { g.onclick = function () { S.svQ = $('svQ').value.trim(); svLoad(); }; $('svQ').onkeydown = function (e) { if (e.key === 'Enter') { S.svQ = $('svQ').value.trim(); svLoad(); } }; }
+    Array.prototype.forEach.call(m.querySelectorAll('[data-svk]'), function (b) { b.onclick = function () { S.svK = b.getAttribute('data-svk'); svLoad(); }; });
+    var nw = $('svNew'); if (nw) nw.onclick = function () { S.svF = { photos: [] }; draw(); };
+    var keep = function () { var f = S.svF; if (!f) return; if ($('svM')) f.mkind = $('svM').value; f.model = $('svMo').value; f.symptom = $('svSy').value; f.fix = $('svFx').value; f.parts = $('svPa').value; };
+    var x = $('svX'); if (x) x.onclick = function () { S.svF = null; draw(); };
+    var ph = $('svPh'); if (ph) ph.onchange = function () {
+      var file = ph.files && ph.files[0]; if (!file) return; keep(); toast('사진 올리는 중...');
+      shrink(file).then(function (d) { return post({ a: 'sv_photo', img: d }); }).then(function (r) {
+        if (r && r.ok) { S.svF.photos.push(r.url); toast('사진을 넣었어요.'); } else toast((r && r.error) || '사진을 못 올렸어요.');
+        draw();
+      });
+    };
+    var ok = $('svOk'); if (ok) ok.onclick = function () {
+      keep(); var f = S.svF;
+      if (String(f.fix || '').trim().length < 2) { toast('해결 방법을 적어 주세요.'); return; }
+      ok.disabled = true;
+      post({ a: 'sv_save', tag: f.tag || '', mkind: f.mkind || '', model: f.model, symptom: f.symptom, fix: f.fix, parts: f.parts, photos: f.photos }).then(function (r) {
+        if (!r.ok) { ok.disabled = false; toast(r.error || '못 저장했어요.'); return; }
+        toast('해결 기록에 남겼어요.'); S.svF = null; svLoad();
+      });
+    };
+    Array.prototype.forEach.call(m.querySelectorAll('[data-sve]'), function (b) {
+      b.onclick = function () { var t = b.getAttribute('data-sve'), it = S.sv.items.filter(function (y) { return y.tag === t; })[0]; S.svF = { tag: t, model: it.model, symptom: it.symptom, fix: it.fix, parts: it.parts, photos: it.photos || [] }; window.scrollTo(0, 0); draw(); };
+    });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-svd]'), function (b) {
+      b.onclick = function () { if (!confirm('이 해결 기록을 지울까요?')) return; post({ a: 'sv_del', tag: b.getAttribute('data-svd') }).then(function (r) { toast(r.ok ? '지웠어요.' : (r.error || '')); svLoad(); }); };
+    });
+  }
   /* ───── 에러코드 ───── */
   function vErr() {
     var h = '<label class="s" for="eq">에러코드 · 증상 (예: E01, 시동, 유압)</label><div class="row"><input class="in" id="eq" value="' + esc(S.errQ) + '" autocomplete="off"><button class="b p" id="eGo" style="min-width:76px;min-height:52px">찾기</button></div>';
@@ -923,7 +1000,7 @@
     return '<div class="list">' +
       '<button id="pushOn"><span>🔔 알림 켜기 · 시험</span><small>' + esc(pushState()) + ' ›</small></button>' +
       (admin() ? '<button id="toErr"><span>⚠️ 에러코드</span><small>›</small></button>' : '') +
-      '<a target="_blank" rel="noopener" href="' + OLD + '"><span>해결 기록 남기기</span><small>통합앱 ›</small></a>' +
+      '<button id="toSolve"><span>📒 해결 기록</span><small>찾기 · 쓰기 ›</small></button>' +
       '<a target="_blank" rel="noopener" href="' + OLD + '?go=quote"><span>견적 쓰기</span><small>통합앱 ›</small></a>' +
       '<button id="out"><span>로그아웃</span><small>이 폰에서 지우기 ›</small></button></div>' +
       (isIOS() && !standalone() ? '<div class="note">아이폰은 <b>공유 버튼 → 「홈 화면에 추가」</b> 한 뒤, 홈 화면의 「얀마기사」 아이콘으로 열어야 알림이 와요.</div>' : '') +
@@ -1100,6 +1177,8 @@
       };
     });
     var te = $('toErr'); if (te) te.onclick = function () { go('err'); };
+    var ts = $('toSolve'); if (ts) ts.onclick = function () { go('solve'); };
+    svBind(m);
     var sb2 = $('sBack'); if (sb2) sb2.onclick = function () { S.sWho = ''; draw(); };
     var sm = $('sMine'); if (sm) sm.onclick = function () { S.sWho = ls('ayt_name'); S.sales = null; draw(); loadSales(); };
     Array.prototype.forEach.call(m.querySelectorAll('[data-rk]'), function (b) { b.onclick = function () { S.rk = b.getAttribute('data-rk'); draw(); }; });
