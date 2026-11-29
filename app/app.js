@@ -118,12 +118,12 @@
         (fid && S.mForm === fid ? mcForm('mine', m) : '');
       if (m.history.length) {
         h += '<div style="font-size:16px;font-weight:700;margin-top:4px">수리 이력</div>' + m.history.map(function (x) {
-          return '<div class="hi"><span>' + esc(x.what) + (x.state ? '<span class="tag">' + esc(x.state) + '</span>' : '') + '</span><span>' + esc(x.when.slice(2).replace(/-/g, '.')) + '</span></div>';
+          return '<div class="hi"><span>' + esc(x.what) + (x.state ? '<span class="tag' + (x.state.indexOf('기사님') >= 0 ? ' ok' : '') + '">' + esc(x.state) + '</span>' : '') + '</span><span>' + esc(x.when.slice(2).replace(/-/g, '.')) + '</span></div>';
         }).join('');
       } else h += '<div class="s">수리 이력이 아직 없어요.</div>';
       if (m.type !== '기계 미지정') h += '<a class="card" href="/?go=trade" style="text-decoration:none;color:inherit"><div class="row" style="font-size:15px"><span>이 기계 지금 보상가는?</span><b style="color:#1d4ed8">확인 ›</b></div></a>';
     });
-    return h + addB;
+    return h + addB + '<div class="s" style="margin-top:10px;text-align:center">다른 번호로 맡긴 기록이 안 보이면 <a href="tel:' + TEL + '">054-855-9090</a> 으로 알려 주세요. 합쳐 드려요.</div>';
   }
   function vChat() {
     return '<div class="m">기계 · 수리 · 보조사업, 무엇이든 편하게 물어보세요.</div>' +
