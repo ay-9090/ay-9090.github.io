@@ -113,6 +113,7 @@
         (x.phone ? '<a class="b" href="tel:' + esc(x.phone) + '">📞 전화</a>' : '<span></span>') +
         (x.region && x.type === '출장' ? '<a class="b" target="_blank" rel="noopener" href="https://map.naver.com/p/search/' + encodeURIComponent(x.region) + '">🗺 길찾기</a>' : '<span></span>') +
         (x.review ? '<span></span>' : '<a class="b p" target="_blank" rel="noopener" href="' + OLD + '">수리 입력</a>') + '</div>';
+      h += '<button class="b" data-ph="' + esc(x.rk) + '" style="min-height:44px">📷 수리 사진 ' + (x.ph || 0) + '/5</button>' + (S.phRk === x.rk ? vPhoto() : '');
       if (!x.review && x.state === '수리중') h += '<button class="b" style="min-height:40px;font-size:14px;color:#5b616b" data-unpick="' + x.row + '|' + esc(x.rk) + '">맡기 취소 (경리부로 돌려보내기)</button>';
     }
     return h + '</div>';
@@ -136,6 +137,53 @@
     if (c.length) h += '<h2>예정 (' + c.length + ')</h2>' + c.map(card).join('');
     if (d.length) h += '<h3>끝냄 · 경리 확인 중 (' + d.length + ')</h3>' + d.map(card).join('');
     return h;
+  }
+  /* ───── 수리 사진 (RepairPhoto.gs) — 한 건 5장까지, 손님 거래명세서 링크에 보임 ───── */
+  function vPhoto() {
+    var p = S.ph;
+    if (!p) return '<div class="s">불러오는 중...</div>';
+    if (!p.ok) return '<div class="er">' + esc(p.error || '못 불러왔어요.') + '</div>';
+    var h = '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">' + p.items.map(function (it) {
+      return '<div style="position:relative"><img src="' + it.src + '" alt="수리 사진" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:#e5e7eb">' +
+        '<button data-phdel="' + esc(it.id) + '" aria-label="사진 빼기" style="position:absolute;top:2px;right:2px;width:32px;height:32px;border:0;border-radius:16px;background:rgba(0,0,0,.6);color:#fff;font-size:16px">✕</button></div>';
+    }).join('') + '</div>';
+    if (p.items.length < 5) h += '<label class="b p" style="min-height:48px">' + (S.phBusy ? '올리는 중... ' + S.phBusy : '＋ 사진 찍기 · 고르기') + '<input type="file" accept="image/*" multiple id="phIn" hidden' + (S.phBusy ? ' disabled' : '') + '></label>';
+    return h + '<div class="s">손님이 받는 거래명세서 링크 맨 아래에 보여요. 기계 위주로 찍어 주세요 (얼굴 · 집 안 X).</div>';
+  }
+  function phOpen(rk) {
+    if (S.phRk === rk) { S.phRk = ''; draw(); return; }
+    S.phRk = rk; S.ph = null; draw();
+    post({ a: 'ph_list', rk: rk }).then(function (r) { if (S.phRk === rk) { S.ph = r; draw(); } });
+  }
+  function shrink(file) {   // 가로(긴 쪽) 1280 · JPEG 0.8
+    return new Promise(function (ok, no) {
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function () {
+        var m = 1280, w = img.width, h = img.height, k = Math.min(1, m / Math.max(w, h));
+        var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        ok(c.toDataURL('image/jpeg', 0.8));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); no(); };
+      img.src = url;
+    });
+  }
+  function phUpload(files) {
+    var rk = S.phRk, list = Array.prototype.slice.call(files || []), left = 5 - ((S.ph && S.ph.items) || []).length;
+    if (list.length > left) { toast(left + '장만 더 올릴 수 있어요. 앞의 ' + left + '장만 올려요.'); list = list.slice(0, left); }
+    var i = 0, fail = 0;
+    var next = function () {
+      if (i >= list.length) {
+        S.phBusy = ''; toast(fail ? fail + '장 실패 — 신호 확인 후 다시 올려 주세요.' : '사진을 올렸어요.');
+        post({ a: 'ph_list', rk: rk }).then(function (r) { S.ph = r; loadHome(); });
+        return;
+      }
+      S.phBusy = (i + 1) + '/' + list.length; draw();
+      shrink(list[i]).then(function (d) { return post({ a: 'ph_add', rk: rk, img: d }); })
+        .then(function (r) { if (!r || !r.ok) { fail++; if (r && r.error) toast(r.error); } i++; next(); })
+        .catch(function () { fail++; i++; next(); });
+    };
+    next();
   }
   /* ───── 수리 요청 — 많아도 쭉 내려 보기 쉽게: 날짜별 묶음 · 한 건 두 줄 · 누르면 펼침 ───── */
   function dayLabel(d, today) {
@@ -435,6 +483,18 @@
     var eb = $('eBack'); if (eb) eb.onclick = function () { S.errD = null; draw(); };
     Array.prototype.forEach.call(m.querySelectorAll('[data-ec]'), function (b) {
       b.onclick = function () { S.errD = { ok: false, error: '불러오는 중...' }; draw(); post({ a: 'errd', id: b.getAttribute('data-ec') }).then(function (r) { S.errD = r; draw(); }); };
+    });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-ph]'), function (b) { b.onclick = function () { phOpen(b.getAttribute('data-ph')); }; });
+    var pin = $('phIn'); if (pin) pin.onchange = function () { phUpload(pin.files); };
+    Array.prototype.forEach.call(m.querySelectorAll('[data-phdel]'), function (b) {
+      b.onclick = function () {
+        if (!confirm('이 사진을 뺄까요? (손님 링크에서도 빠져요)')) return;
+        var rk = S.phRk;
+        post({ a: 'ph_del', rk: rk, id: b.getAttribute('data-phdel') }).then(function (r) {
+          toast(r.ok ? '뺐어요.' : (r.error || '못 뺐어요.'));
+          post({ a: 'ph_list', rk: rk }).then(function (x) { S.ph = x; loadHome(); });
+        });
+      };
     });
     Array.prototype.forEach.call(m.querySelectorAll('[data-open]'), function (b) { b.onclick = function () { var k = b.getAttribute('data-open'); S.open[k] = !S.open[k]; draw(); }; });
     var cg = $('cGo'); if (cg) { cg.onclick = custFind; $('cq').onkeydown = function (e) { if (e.key === 'Enter') custFind(); }; }
