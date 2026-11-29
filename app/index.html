@@ -53,6 +53,12 @@ nav{position:fixed;left:0;right:0;bottom:0;max-width:480px;margin:0 auto;backgro
 nav button{min-height:54px;border:0;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:13px;font-family:inherit;color:#5b616b;cursor:pointer}
 nav button.on{color:#1d4ed8;font-weight:700}
 .hide{display:none!important}
+select.in{appearance:auto}
+.chipb{min-height:44px;padding:0 18px;border-radius:22px;font-size:15px;font-family:inherit;border:1px solid #c9ccd1;background:#fff;color:#1f2328;cursor:pointer}
+.chipb.on{border:2px solid #1d4ed8;background:#eff4ff;color:#1d4ed8;font-weight:700}
+.mcb{min-height:52px;border:1px solid #c9ccd1;border-radius:12px;background:#fff;padding:10px 14px;font-size:16px;font-family:inherit;text-align:left;color:#1f2328;cursor:pointer}
+.mcb.on{border:2px solid #1d4ed8;background:#eff4ff;color:#1d4ed8;font-weight:700}
+.lnk{min-height:40px;border:0;background:none;color:#1d4ed8;font-size:14px;font-family:inherit;font-weight:700;cursor:pointer;padding:0 4px}
 #toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:#1f2328;color:#fff;padding:12px 18px;border-radius:12px;font-size:15px;max-width:90%;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none}
 #toast.on{opacity:1}
 </style>
@@ -64,6 +70,6 @@ nav button.on{color:#1d4ed8;font-weight:700}
   <nav id="nav" class="hide" aria-label="아래 메뉴"></nav>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script src="/app/app.js?v=1"></script>
+<script src="/app/app.js?v=2"></script>
 </body>
 </html>
