@@ -110,9 +110,12 @@
     var me = S.me;
     if (!me) return '<div class="empty">불러오는 중...</div>';
     var h = insBox() + '<div class="slo">평생 써도 후회 없는 기계, 끝까지 책임지는 서비스</div>';
-    if (!me.machines.length) return h + '<div class="card"><div class="mt">' + esc(me.name ? me.name + '님' : '') + ' 기계 기록이 아직 없어요</div><div class="s">안동얀마에서 사시거나 고치신 기계가 여기에 나와요. 다른 번호로 맡기셨으면 054-855-9090 으로 알려 주시면 합쳐 드려요.</div></div>';
+    var addB = S.mForm === 'add' ? mcForm('mine', null) : '<button type="button" class="bt o" id="mAdd" style="min-height:48px;font-size:15px">＋ 기계 추가</button>';
+    if (!me.machines.length) return h + '<div class="card"><div class="mt">' + esc(me.name ? me.name + '님' : '') + ' 기계 기록이 아직 없어요</div><div class="s">안동얀마에서 사시거나 고치신 기계가 여기에 나와요. 쓰시는 기계를 넣어 두시면 수리 예약이 빨라요. 다른 번호로 맡기셨으면 054-855-9090 으로 알려 주시면 합쳐 드려요.</div></div>' + addB;
     me.machines.forEach(function (m) {
-      h += '<div class="card"><div class="mt">' + esc(m.type) + (m.model ? ' ' + esc(m.model) : '') + '</div><div class="s">' + (m.year ? m.year + '년식 · ' : '') + '안동얀마농기계</div></div>';
+      var fid = m.row ? 'r' + m.row : '';
+      h += '<div class="card"><div class="row"><div class="mt">' + esc(m.type) + (m.model ? ' ' + esc(m.model) : '') + '</div>' + (m.row ? '<button type="button" class="lnk" data-medit="' + fid + '">고치기</button>' : '') + '</div><div class="s">' + (m.year ? m.year + '년식 · ' : '') + '안동얀마농기계</div></div>' +
+        (fid && S.mForm === fid ? mcForm('mine', m) : '');
       if (m.history.length) {
         h += '<div style="font-size:16px;font-weight:700;margin-top:4px">수리 이력</div>' + m.history.map(function (x) {
           return '<div class="hi"><span>' + esc(x.what) + (x.state ? '<span class="tag">' + esc(x.state) + '</span>' : '') + '</span><span>' + esc(x.when.slice(2).replace(/-/g, '.')) + '</span></div>';
@@ -120,7 +123,7 @@
       } else h += '<div class="s">수리 이력이 아직 없어요.</div>';
       if (m.type !== '기계 미지정') h += '<a class="card" href="/?go=trade" style="text-decoration:none;color:inherit"><div class="row" style="font-size:15px"><span>이 기계 지금 보상가는?</span><b style="color:#1d4ed8">확인 ›</b></div></a>';
     });
-    return h;
+    return h + addB;
   }
   function vChat() {
     return '<div class="m">기계 · 수리 · 보조사업, 무엇이든 편하게 물어보세요.</div>' +
@@ -130,20 +133,171 @@
     return '<div class="card"><div class="mt">' + what + ' — 곧 열려요</div><div class="s">지금은 전화 주시면 바로 도와드려요.</div></div><a class="bt r" href="tel:' + TEL + '">054-855-9090 전화하기</a>';
   }
 
+  /* ---------- v2: 내 기계 고치기 · 추가 / 에러코드 / 수리 예약 / 소식 ---------- */
+  var MTYPES = ['트랙터', '콤바인', '이앙기', '관리기', '기타'];
+  function mcForm(id, m) {   // 기계 고치기 · 추가 칸
+    m = m || {};
+    return '<div class="card" style="background:#f8f9fa;gap:10px"><b>' + (m.row ? '내 기계 고치기' : '기계 추가') + '</b>' +
+      '<label class="l" for="mfT">종류</label><select class="in sm" id="mfT">' + MTYPES.map(function (t) { return '<option' + (m.type === t ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select>' +
+      '<label class="l" for="mfM">모델 (모르면 비워 두세요)</label><input class="in sm" id="mfM" value="' + esc(m.model || '') + '" placeholder="예: YT357">' +
+      '<label class="l" for="mfY">연식</label><input class="in sm" id="mfY" inputmode="numeric" value="' + (m.year || '') + '" placeholder="예: 2018">' +
+      '<div class="g2"><button type="button" class="bt o" id="mfX">닫기</button><button type="button" class="bt" id="mfOk" data-row="' + (m.row || '') + '" data-id="' + id + '">저장</button></div></div>';
+  }
+  function mcName(m) { return (m.type || '') + (m.model ? ' ' + m.model : '') + (m.year ? ' (' + m.year + '년)' : ''); }
+  function vErr() {
+    var e = S.err || (S.err = { brand: '얀마', q: '', r: null });
+    var h = '<div style="display:flex;gap:8px">' + ['얀마', '대동'].map(function (b) {
+      return '<button type="button" class="chipb' + (e.brand === b ? ' on' : '') + '" data-brand="' + b + '">' + b + '</button>';
+    }).join('') + '</div><label class="l" for="ecQ">계기판에 뜬 코드를 넣어 주세요</label>' +
+      '<div style="display:flex;gap:8px"><input class="in sm" id="ecQ" value="' + esc(e.q) + '" placeholder="예: E01" autocomplete="off" style="flex:1"><button type="button" class="bt" id="ecGo" style="width:80px;min-height:50px">찾기</button></div>';
+    if (e.r === 0) return h + '<div class="empty">찾는 중...</div>';
+    if (!e.r) return h + '<div class="s">코드는 계기판 화면에 뜬 글자 그대로 넣어 주세요.</div>';
+    if (!e.r.ok || !e.r.items.length) return h + '<div class="card"><div class="mt">자료에 없는 코드예요</div><div class="s">기사님이 직접 봐 드릴게요.</div><button type="button" class="bt" data-ebook="-1">기사님 출장 예약</button></div>';
+    return h + e.r.items.map(function (x, i) {
+      return '<div class="card" style="gap:10px"><div style="font-size:18px;font-weight:700">' + esc(x.code) + (x.kind ? ' <span class="s">' + esc(x.kind) + '</span>' : '') + '</div>' +
+        (x.cause ? '<div class="m">' + esc(x.cause) + '</div>' : '') + (x.symptom ? '<div class="s">' + esc(x.symptom) + '</div>' : '') +
+        '<div class="s" style="border-top:1px solid #e3e5e8;padding-top:10px">고치는 방법은 기계마다 달라서 기사님이 직접 봐 드려요. 무리해서 만지지 마세요.</div>' +
+        '<button type="button" class="bt" data-ebook="' + i + '">기사님 출장 예약</button></div>';
+    }).join('');
+  }
+  function vBook() {
+    var b = S.book || (S.book = { mi: -1, sym: '', when: '빨리', date: '', photos: [], form: '' });
+    if (b.done) return '<div class="card" style="gap:10px;border-color:#86efac;background:#ecfdf3"><div class="mt">예약이 들어갔어요 ✔</div><div class="m">기사님 전원에게 알림이 갔어요. 가장 빨리 갈 수 있는 기사님이 정해지면 연락드려요.</div>' +
+      (b.done.photos ? '<div class="s">사진 ' + b.done.photos + '장도 같이 보냈어요.</div>' : '') + '</div><button type="button" class="bt o" id="bkNew">새로 예약하기</button><a class="bt r" href="tel:' + TEL + '">급하면 054-855-9090 전화</a>';
+    var ms = (S.me && S.me.machines || []).filter(function (m) { return m.type !== '기계 미지정'; });
+    var h = '<div class="card" style="background:#ecfdf3;border-color:#86efac;flex-direction:row;gap:10px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><div class="m" style="color:#14532d"><b>예약하시면 안동얀마 기사님 전원에게 바로 알림이 갑니다.</b><br>가장 빨리 갈 수 있는 기사님을 알려 드립니다.</div></div>';
+    h += '<div class="l">어느 기계인가요?</div>';
+    if (!ms.length && b.form !== 'add') h += '<div class="s">등록된 기계가 없어요. 아래 「기계 추가」로 넣어 주세요.</div>';
+    h += ms.map(function (m, i) {
+      var on = b.mi === i;
+      return '<button type="button" class="mcb' + (on ? ' on' : '') + '" data-mi="' + i + '">' + (on ? '✔ ' : '') + esc(mcName(m)) + '</button>' +
+        (on && b.form !== 'edit' ? '<a href="#" class="s" id="mcEdit" style="align-self:flex-start">정보가 달라요 · 고치기</a>' : '') + (on && b.form === 'edit' ? mcForm('book', m) : '');
+    }).join('');
+    h += b.form === 'add' ? mcForm('book', null) : '<button type="button" class="bt o" id="mcAdd" style="min-height:48px;font-size:15px">＋ 목록에 없어요 · 기계 추가</button>';
+    h += '<label class="l" for="bkSym">어떤 증상인가요?</label><textarea class="in sm" id="bkSym" rows="3" style="padding:12px 14px;min-height:90px" placeholder="예: 시동이 안 걸려요, E01 에러가 자꾸 떠요">' + esc(b.sym) + '</textarea>' +
+      '<div class="s">사진을 보내 주시면 기사님이 미리 보고 부품을 챙겨 갑니다 (최대 5장)</div>';
+    if (b.photos.length < 5) h += '<div class="g2"><label class="bt o" style="min-height:52px;font-size:16px">📷 지금 찍기<input type="file" accept="image/*" capture="environment" id="bkCam" hidden></label><label class="bt o" style="min-height:52px;font-size:16px">🖼 앨범에서 고르기<input type="file" accept="image/*" multiple id="bkAlb" hidden></label></div>';
+    if (b.photos.length) h += '<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px">' + b.photos.map(function (p, i) {
+      return '<div style="position:relative"><img src="' + p + '" alt="보낼 사진 ' + (i + 1) + '" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px"><button type="button" data-phx="' + i + '" aria-label="사진 빼기" style="position:absolute;top:0;right:0;width:28px;height:28px;border:0;border-radius:14px;background:rgba(0,0,0,.6);color:#fff">✕</button></div>';
+    }).join('') + '</div>';
+    h += '<div class="l">언제가 좋으세요?</div><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">' + ['빨리', '이번 주', '날짜'].map(function (w) {
+      return '<button type="button" class="chipb' + (b.when === w ? ' on' : '') + '" data-when="' + w + '" style="border-radius:10px">' + (w === '날짜' ? '날짜 고르기' : w) + '</button>';
+    }).join('') + '</div>' + (b.when === '날짜' ? '<input class="in sm" type="date" id="bkDate" value="' + esc(b.date) + '">' : '') +
+      '<button type="button" class="bt" id="bkGo" style="margin-top:6px">출장 예약 신청</button><div class="er" id="er"></div>';
+    return h;
+  }
+  function vNews() {
+    var n = S.news;
+    if (!n) return '<div class="empty">불러오는 중...</div>';
+    if (!n.ok || !n.items.length) return '<div class="card"><div class="mt">새 소식을 못 불러왔어요</div><div class="s">잠시 뒤 다시 열어 주세요.</div></div>';
+    return '<div style="font-size:18px;font-weight:700">안동얀마 소식</div>' + n.items.map(function (x) {
+      var yt = x.tag === '유튜브';
+      return '<a class="card" href="' + esc(x.url) + '" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;gap:8px">' +
+        '<div class="row"><span style="font-size:12px;font-weight:700;border-radius:6px;padding:3px 8px;background:' + (yt ? '#fee2e2;color:#991b1b' : '#ecfdf3;color:#14532d') + '">' + (yt ? '유튜브' : '블로그') + '</span><span class="s">' + esc(x.date) + '</span></div>' +
+        (x.thumb ? '<img src="' + esc(x.thumb) + '" alt="" style="width:100%;border-radius:10px;aspect-ratio:16/9;object-fit:cover">' : '') +
+        '<div style="font-size:16px;font-weight:700;line-height:1.45">' + esc(x.title) + '</div><div style="font-size:14px;color:#1d4ed8;font-weight:700">' + (yt ? '영상 보기' : '블로그에서 보기') + ' ›</div></a>';
+    }).join('');
+  }
+  function shrink(file) {   // 긴 쪽 1024 · JPEG 0.75 (시골 신호에서도 올라가게)
+    return new Promise(function (ok, no) {
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function () {
+        var k = Math.min(1, 1024 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.75));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); no(); };
+      img.src = url;
+    });
+  }
+  function bind2() {
+    var g, m = $('main');
+    // 내 기계 고치기 · 추가 (내 기계 탭 · 예약 탭 같이)
+    Array.prototype.forEach.call(m.querySelectorAll('[data-medit]'), function (b) { b.onclick = function () { S.mForm = b.getAttribute('data-medit'); draw(); }; });
+    if ((g = $('mAdd'))) g.onclick = function () { S.mForm = 'add'; draw(); };
+    if ((g = $('mfX'))) g.onclick = function () { S.mForm = ''; if (S.book) S.book.form = ''; draw(); };
+    if ((g = $('mfOk'))) g.onclick = function () {
+      var g = $('mfOk');
+      var row = g.getAttribute('data-row'), body = { a: 'mc_save', row: row ? Number(row) : 0, type: $('mfT').value, model: $('mfM').value.trim(), year: $('mfY').value.trim() };
+      g.disabled = true; g.textContent = '저장하는 중...';
+      post(body).then(function (r) {
+        if (!r.ok) { g.disabled = false; g.textContent = '저장'; toast(r.error); return; }
+        S.me = r; S.mForm = '';
+        if (S.book) {   // 예약 화면: 고친 · 추가한 기계를 골라 둠
+          var ms = r.machines.filter(function (x) { return x.type !== '기계 미지정'; });
+          var i = -1; ms.forEach(function (x, k) { if ((body.row && x.row === body.row) || (!body.row && x.type === body.type && x.model === body.model)) i = k; });
+          S.book.mi = i >= 0 ? i : S.book.mi; S.book.form = '';
+        }
+        toast('저장했어요.'); draw();
+      });
+    };
+    // 에러코드
+    Array.prototype.forEach.call(m.querySelectorAll('[data-brand]'), function (b) { b.onclick = function () { S.err.brand = b.getAttribute('data-brand'); S.err.r = null; draw(); }; });
+    if ((g = $('ecGo'))) {
+      var find = function () {
+        var q = $('ecQ').value.trim(); if (!q) { toast('코드를 넣어 주세요.'); return; }
+        S.err.q = q; S.err.r = 0; draw();
+        post({ a: 'err', brand: S.err.brand, q: q }).then(function (r) { S.err.r = r; if (S.tab === 'err') draw(); });
+      };
+      g.onclick = find; $('ecQ').onkeydown = function (e) { if (e.key === 'Enter') find(); };
+    }
+    Array.prototype.forEach.call(m.querySelectorAll('[data-ebook]'), function (b) {
+      b.onclick = function () {
+        var i = Number(b.getAttribute('data-ebook')), x = i >= 0 ? S.err.r.items[i] : null;
+        S.book = S.book && !S.book.done ? S.book : { mi: -1, sym: '', when: '빨리', date: '', photos: [], form: '' };
+        S.book.sym = S.err.brand + ' ' + (x ? x.code + (x.cause ? ' (' + x.cause.slice(0, 40) + ')' : '') : S.err.q) + ' 에러가 떠요';
+        S.tab = 'book'; window.scrollTo(0, 0); draw();
+      };
+    });
+    // 수리 예약
+    var bk = S.book;
+    if (!bk || S.tab !== 'book') return;
+    Array.prototype.forEach.call(m.querySelectorAll('[data-mi]'), function (b) { b.onclick = function () { var i = Number(b.getAttribute('data-mi')); bk.mi = bk.mi === i ? -1 : i; bk.form = ''; draw(); }; });
+    if ((g = $('mcEdit'))) g.onclick = function (e) { e.preventDefault(); bk.form = 'edit'; draw(); };
+    if ((g = $('mcAdd'))) g.onclick = function () { bk.form = 'add'; bk.mi = -1; draw(); };
+    if ((g = $('bkSym'))) g.oninput = function () { bk.sym = g.value; };
+    Array.prototype.forEach.call(m.querySelectorAll('[data-when]'), function (b) { b.onclick = function () { bk.when = b.getAttribute('data-when'); draw(); }; });
+    if ((g = $('bkDate'))) g.onchange = function () { bk.date = g.value; };
+    var addPh = function (inp) {
+      var list = Array.prototype.slice.call(inp.files || []), left = 5 - bk.photos.length;
+      if (list.length > left) { toast(left + '장만 더 넣을 수 있어요.'); list = list.slice(0, left); }
+      var k = 0, nx = function () { if (k >= list.length) { draw(); return; } shrink(list[k]).then(function (d) { bk.photos.push(d); k++; nx(); }).catch(function () { k++; nx(); }); };
+      nx();
+    };
+    if ((g = $('bkCam'))) g.onchange = function () { addPh(this); };
+    if ((g = $('bkAlb'))) g.onchange = function () { addPh(this); };
+    Array.prototype.forEach.call(m.querySelectorAll('[data-phx]'), function (b) { b.onclick = function () { bk.photos.splice(Number(b.getAttribute('data-phx')), 1); draw(); }; });
+    if ((g = $('bkNew'))) g.onclick = function () { S.book = null; draw(); };
+    if ((g = $('bkGo'))) g.onclick = function () {
+      var g = $('bkGo');
+      var ms = (S.me && S.me.machines || []).filter(function (x) { return x.type !== '기계 미지정'; }), mc = ms[bk.mi];
+      if (!mc) { err('어느 기계인지 골라 주세요. 없으면 「기계 추가」.'); return; }
+      if (!bk.sym.trim()) { err('어떤 증상인지 적어 주세요.'); return; }
+      if (bk.when === '날짜' && !bk.date) { err('날짜를 골라 주세요.'); return; }
+      g.disabled = true; g.textContent = bk.photos.length ? '사진 보내는 중...' : '신청하는 중...';
+      post({ a: 'book', type: mc.type, model: mc.model, symptom: bk.sym.trim(), when: bk.when, date: bk.date, photos: bk.photos }).then(function (r) {
+        if (!r.ok) { g.disabled = false; g.textContent = '출장 예약 신청'; err(r.error); return; }
+        bk.done = r; window.scrollTo(0, 0); draw();
+        post({ a: 'me' }).then(function (x) { if (x.ok) S.me = x; });
+      });
+    };
+  }
+
   /* ---------- 그리기 ---------- */
   function draw() {
     var m = $('main');
     var t = TABS.filter(function (x) { return x.id === S.tab; })[0];
     if (S.step === 9) {
       $('hdT').textContent = t.title; drawNav(); m.style.padding = '';
-      m.innerHTML = S.tab === 'mine' ? vMine() : S.tab === 'chat' ? vChat() : S.tab === 'err' ? vSoon('에러코드 확인') : S.tab === 'book' ? vSoon('수리 예약') : vSoon('안동얀마 소식');
+      if (S.tab === 'home' && !S.news) post({ a: 'news' }).then(function (r) { S.news = r; if (S.tab === 'home') draw(); });
+      m.innerHTML = S.tab === 'mine' ? vMine() : S.tab === 'chat' ? vChat() : S.tab === 'err' ? vErr() : S.tab === 'book' ? vBook() : vNews();
     } else {
       $('hdT').textContent = '안동얀마농기계'; $('nav').classList.add('hide'); m.style.padding = '0';
       $('hdR').textContent = S.step === 0 ? '' : (S.step === 3 ? '3 / 3' : S.step === 2 ? '2 / 3' : '1 / 3');
       m.innerHTML = S.step === 0 ? vLink() : S.step === 1 ? vPhone() : S.step === 2 ? vCode() : vJoin();
     }
     if (S.step === 9) $('hdR').textContent = '054-855-9090';
-    bind();
+    bind(); bind2();
   }
   function err(msg) { var e = $('er'); if (e) e.textContent = msg || ''; }
   function busy(b, on, label) { if (!b) return; b.disabled = on; if (label) b.textContent = label; }
@@ -156,12 +310,14 @@
   function bind() {
     var g;
     if ((g = $('lkYes'))) g.onclick = function () {
+      var g = $('lkYes');
       busy(g, true, '확인하는 중...');
       post({ a: 'link_ok', t: T }).then(function (r) { if (!r.ok) { T = ''; S.step = 1; draw(); toast(r.error); return; } afterKey(r, 'link'); });
     };
     if ((g = $('lkNo'))) g.onclick = function () { T = ''; S.step = 1; draw(); };
     if ((g = $('sendGo'))) {
       var send = function () {
+        var g = $('sendGo');
         var p = $('ph').value.replace(/[^0-9]/g, '');
         if (!/^01[016789]\d{7,8}$/.test(p)) { err('휴대폰 번호를 다시 확인해 주세요.'); return; }
         S.phone = $('ph').value; busy(g, true, '보내는 중...');
@@ -171,6 +327,7 @@
     }
     if ((g = $('codeGo'))) {
       var cd = $('cd'), check = function () {
+        var g = $('codeGo');
         var c = cd.value.replace(/[^0-9]/g, '');
         if (c.length !== 6) { err('인증번호 6자리를 넣어 주세요.'); return; }
         busy(g, true, '확인하는 중...');
@@ -189,6 +346,7 @@
       if ($('jName')) { $('jName').value = keep.n || ''; $('jRegion').value = keep.g || ''; $('jMc').value = keep.m || ''; }
     };
     if ((g = $('joinGo'))) g.onclick = function () {
+      var g = $('joinGo');
       if (!$('agR').checked) { err('[필수] 개인정보 수집·이용에 동의해 주세요.'); return; }
       var b = { a: 'start', agree: true, push: $('agP').checked, ad: $('agA').checked, via: S.via };
       if (!S.known) {
