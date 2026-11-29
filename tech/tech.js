@@ -95,6 +95,7 @@
     else if (S.tab === 'cust') m.innerHTML = vCust();
     else if (S.tab === 'err') m.innerHTML = vErr();
     else if (S.tab === 'appr') m.innerHTML = vAppr();
+    else if (S.tab === 'rep') m.innerHTML = vRep();
     else m.innerHTML = vMore();
     bind();
   }
@@ -112,7 +113,7 @@
       h += '<div class="btns">' +
         (x.phone ? '<a class="b" href="tel:' + esc(x.phone) + '">📞 전화</a>' : '<span></span>') +
         (x.region && x.type === '출장' ? '<a class="b" target="_blank" rel="noopener" href="https://map.naver.com/p/search/' + encodeURIComponent(x.region) + '">🗺 길찾기</a>' : '<span></span>') +
-        (x.review ? '<span></span>' : '<a class="b p" target="_blank" rel="noopener" href="' + OLD + '">수리 입력</a>') + '</div>';
+        (x.review ? '<span></span>' : '<button class="b p" data-rp="' + esc(x.rk) + '">🔧 수리 입력</button>') + '</div>';
       h += '<button class="b" data-ph="' + esc(x.rk) + '" style="min-height:44px">📷 수리 사진 ' + (x.ph || 0) + '/5</button>' + (S.phRk === x.rk ? vPhoto() : '');
       if (!x.review && x.state === '수리중') h += '<button class="b" style="min-height:40px;font-size:14px;color:#5b616b" data-unpick="' + x.row + '|' + esc(x.rk) + '">맡기 취소 (경리부로 돌려보내기)</button>';
     }
@@ -120,8 +121,7 @@
   }
   function vMine() {
     var h = '<button class="big" id="startBtn">＋ 수리 시작</button>';
-    if (S.start) h += '<div class="kinds"><a target="_blank" rel="noopener" href="' + OLD + '">출장<small>손님 현장</small></a><a target="_blank" rel="noopener" href="' + OLD + '">입고<small>공장 · 방문수리</small></a><a target="_blank" rel="noopener" href="' + OLD + '">중고<small>우리 중고 정비</small></a></div>' +
-      '<p class="s" style="margin:0">지금은 통합앱 수리 화면이 열려요 — 거기서 출장 · 입고 · 중고를 골라 주세요.</p>';
+    if (S.start) h += '<div class="kinds"><a href="#" data-kind="출장">출장<small>현장 · 방문수리</small></a><a href="#" data-kind="입고">입고<small>공장에 맡김</small></a><a href="#" data-kind="중고">중고<small>우리 중고 정비</small></a></div>';
     h += pushNote();
     if (!S.home) return h + '<div class="empty">불러오는 중...</div>';
     var today = S.home.today, a = [], b = [], c = [], d = [];
@@ -138,6 +138,207 @@
     if (d.length) h += '<h3>끝냄 · 경리 확인 중 (' + d.length + ')</h3>' + d.map(card).join('');
     return h;
   }
+  /* ───── 🔧 수리 입력 (TechRepair.gs) — 옛 화면 대신. 시트에 넣는 길은 옛 화면과 같음 ───── */
+  function parsePartsText(text) {
+    var out = [], pieces = String(text || '').split(','), buf = '';
+    for (var i = 0; i < pieces.length; i++) {
+      buf += (buf ? ',' : '') + pieces[i];
+      var s = buf.trim();
+      if (!s) { buf = ''; continue; }
+      if (/:[\d,]+원(\s*[xX×]\d+)?$/.test(s)) {
+        var m = s.match(/^(.*):([\d,]+)원(?:\s*[xX×](\d+))?$/);
+        if (m) {
+          var raw = m[1].trim(), it = { price: Number(m[2].replace(/,/g, '')) || 0, qty: Number(m[3]) || 1 };
+          if (raw.indexOf('|') !== -1) { var p3 = raw.split('|'); it.name = (p3[0] || '').trim(); it.spec = (p3[1] || '').trim(); it.code = (p3[2] || '').trim(); }
+          else it.name = raw;
+          out.push(it);
+        } else out.push({ name: s, price: 0, qty: 1 });
+        buf = '';
+      }
+    }
+    if (buf.trim()) out.push({ name: buf.trim(), price: 0, qty: 1 });
+    return out;
+  }
+  function uid() { return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
+  function rpKey() { return 'ayt_dr_' + (S.rp && S.rp.rk ? S.rp.rk : 'new'); }
+  function rpKeep() { try { if (S.rp && S.rp.mode !== 'start') ls(rpKey(), JSON.stringify(S.rp)); } catch (e) {} }
+  function rpForget() { ls(rpKey(), null); }
+  function rpPartsSum() { return (S.rp.parts || []).reduce(function (s, p) { return s + (Number(p.price) || 0) * (Number(p.qty) || 1); }, 0); }
+  function rpGo() { S.tab = 'rep'; $('hdT').textContent = S.rp.mode === 'start' ? (S.rp.type + ' 수리 시작') : '🔧 수리 입력'; drawNav(); window.scrollTo(0, 0); draw(); }
+  /* 「＋ 수리 시작」 → 출장 (새로) */
+  function rpNewTrip() {
+    var old = ls('ayt_dr_new'), d = null;
+    try { d = old ? JSON.parse(old) : null; } catch (e) { d = null; }
+    if (d && d.mode === 'new' && confirm('쓰던 출장 수리가 있어요 (' + (d.customer || '이름 없음') + '). 이어서 쓸까요?\n「취소」 를 누르면 새로 써요.')) S.rp = d;
+    else S.rp = { mode: 'new', type: '출장', uid: uid(), customer: '', phone: '', region: '', machine: '', model: '', repair: '', tripFee: 0, payType: '유상', parts: [], hours: '', visit: false, noSign: false, sign: '' };
+    rpGo();
+  }
+  /* 「＋ 수리 시작」 → 입고 · 중고 (새로 접수 · 내가 맡음) */
+  function rpStart(type) {
+    S.rp = { mode: 'start', type: type, uid: uid(), customer: '', phone: '', region: '', machine: '', model: '', memo: '' };
+    rpGo();
+  }
+  /* 「내 일」 카드 「수리 입력」 */
+  function rpOpen(rk) {
+    S.rp = { mode: 'load', rk: rk }; rpGo();
+    post({ a: 'tr_get', rk: rk }).then(function (r) {
+      if (!r.ok) { toast(r.error || '못 불러왔어요.'); go('mine'); return; }
+      var saved = null; try { saved = JSON.parse(ls('ayt_dr_' + rk) || 'null'); } catch (e) {}
+      S.rp = { mode: 'card', rk: rk, type: r.type, state: r.state, customer: r.customer, phone: r.phone, region: r.region, machine: r.machine, model: r.model,
+        repair: r.repair, tripFee: r.tripFee, payType: r.type === '중고' ? '중고' : (r.payType || '유상'), parts: parsePartsText(r.partsText), hours: '', noSign: false, sign: '', memo: r.memo };
+      if (saved && saved.mode === 'card' && saved.rk === rk && confirm('이 폰에 저장 안 한 입력이 남아 있어요. 그걸로 이어서 쓸까요?')) { saved.sign = ''; S.rp = saved; }
+      if (S.tab === 'rep') draw();
+    });
+  }
+  function fld(id, label, v, extra) { return '<label class="s" for="' + id + '">' + label + '</label><input class="in" id="' + id + '" value="' + esc(v == null ? '' : v) + '" ' + (extra || '') + '>'; }
+  function vRep() {
+    var p = S.rp;
+    if (!p || p.mode === 'load') return '<div class="empty">불러오는 중...</div>';
+    var h = '<button class="b" id="rpBack" style="min-height:40px">← 내 일로</button>';
+    if (p.mode === 'start') {
+      var used = p.type === '중고';
+      return h + '<div class="card"><div class="t">' + esc(p.type) + ' 수리 시작 — 내가 맡아요</div>' +
+        fld('rpCust', used ? '중고 기계 이름 · 모델 (예: YT357 2019)' : '손님 이름', p.customer, 'data-k="customer" autocomplete="off"') +
+        (used ? '' : fld('rpPhone', '전화', p.phone, 'data-k="phone" inputmode="tel"') + fld('rpRegion', '지역', p.region, 'data-k="region"')) +
+        fld('rpMach', '기종 (트랙터 · 이앙기 · 콤바인 …)', p.machine, 'data-k="machine"') + fld('rpModel', '모델', p.model, 'data-k="model"') +
+        '<label class="s" for="rpMemo">' + (used ? '정비할 것' : '손님 요청 · 증상') + '</label><textarea class="in" id="rpMemo" data-k="memo" style="min-height:80px;padding:10px">' + esc(p.memo) + '</textarea>' +
+        '<button class="big" id="rpStartGo">시작 (수리중으로)</button></div>';
+    }
+    var trip = p.type === '출장';
+    h += '<div class="card">';
+    if (p.mode === 'new') {
+      h += '<div class="t">새 출장 수리 — 현장에서 바로</div>' +
+        '<div class="row">' + fld('rpCust', '손님 이름', p.customer, 'data-k="customer" autocomplete="off"').replace('class="in"', 'class="in" style="flex:1"') + '</div>' +
+        '<button class="b" id="rpFind" style="min-height:40px">📇 고객 찾기 (전화 · 지역 채우기)</button><div id="rpFound"></div>' +
+        fld('rpPhone', '전화', p.phone, 'data-k="phone" inputmode="tel"') + fld('rpRegion', '지역', p.region, 'data-k="region"') +
+        fld('rpMach', '기종', p.machine, 'data-k="machine"') + fld('rpModel', '모델', p.model, 'data-k="model"') +
+        '<label class="row" style="justify-content:flex-start;gap:8px;font-size:15px"><input type="checkbox" id="rpVisit"' + (p.visit ? ' checked' : '') + ' style="width:22px;height:22px"> 손님이 공장에 몰고 와서 바로 고침 (방문수리)</label>';
+    } else {
+      h += '<div class="row"><span class="t"><span class="tag k-' + esc(p.type) + '">' + esc(p.type) + '</span> ' + esc(p.customer) + '</span><span class="s">' + esc(p.state) + '</span></div>' +
+        '<div class="s">' + esc([p.machine, p.model, p.region].filter(Boolean).join(' · ')) + '</div>' + (p.memo ? '<div class="note">요청: ' + esc(p.memo) + '</div>' : '') +
+        fld('rpModel', '모델 (고칠 게 있으면)', p.model, 'data-k="model"');
+    }
+    h += '</div><div class="card"><label class="s" for="rpRep">수리 내용</label><textarea class="in" id="rpRep" data-k="repair" style="min-height:110px;padding:10px" placeholder="예) 엔진오일 · 필터 교환, 유압 호스 교체">' + esc(p.repair) + '</textarea>' +
+      '<div class="chips" style="flex-wrap:wrap">' + ['오일 교환', '필터 교환', '점검', '배선 수리', '용접'].map(function (w) { return '<button class="chip" data-word="' + w + '">+ ' + w + '</button>'; }).join('') + '</div></div>';
+    h += '<div class="card"><div class="row"><label class="s" for="rpFee" style="flex:1">' + (trip ? '출장비 · 공임' : '공임') + ' (원)</label></div><input class="in" id="rpFee" inputmode="numeric" value="' + (Number(p.tripFee) || '') + '" placeholder="0">' +
+      (p.type === '중고' ? '' : '<div class="chips">' + ['유상', '무상', '보증'].map(function (k) { return '<button class="chip' + (p.payType === k ? ' on' : '') + '" data-pay="' + k + '">' + k + '</button>'; }).join('') + '</div>') + '</div>';
+    h += '<div class="card"><div class="t" style="font-size:16px">부품</div>' + (p.parts || []).map(function (x, i) {
+      return '<div class="row" style="border-bottom:1px solid #eef0f2;padding:6px 0"><span style="flex:1;min-width:0"><b>' + esc(x.name) + '</b>' + (x.code ? ' <span class="s">' + esc(x.code) + '</span>' : '') + '<br><span class="s">' + won(x.price) + '원 × ' + x.qty + ' = ' + won(x.price * x.qty) + '</span></span>' +
+        '<button class="b" data-pq="' + i + '|-1" style="min-width:40px;min-height:40px">−</button><button class="b" data-pq="' + i + '|1" style="min-width:40px;min-height:40px">＋</button><button class="b" data-pq="' + i + '|x" style="min-width:40px;min-height:40px;color:#b91c1c">✕</button></div>';
+    }).join('') +
+      '<div class="row" style="margin-top:8px"><input class="in" id="rpPq" placeholder="품번 · 부품 이름으로 찾기" autocomplete="off" style="flex:1"><button class="b p" id="rpPgo" style="min-width:64px;min-height:52px">찾기</button></div><div id="rpPres"></div>' +
+      '<details style="margin-top:6px"><summary class="s">목록에 없으면 직접 넣기</summary><div class="row"><input class="in" id="rpPn" placeholder="부품 이름" style="flex:2"><input class="in" id="rpPp" inputmode="numeric" placeholder="가격" style="flex:1"><button class="b" id="rpPadd" style="min-width:56px;min-height:52px">추가</button></div></details>' +
+      '<div class="row" style="margin-top:10px"><span class="s">부품 합계</span><b>' + won(rpPartsSum()) + '원</b></div></div>';
+    var total = (Number(p.tripFee) || 0) + rpPartsSum();
+    h += '<div class="card"><div class="row"><b style="font-size:17px">합계</b><b style="font-size:24px;color:#b91c1c">' + won(total) + '원</b></div>' +
+      fld('rpHours', '기계 사용시간 (선택)', p.hours, 'data-k="hours" inputmode="numeric"') + '</div>';
+    if (p.mode === 'card') h += '<button class="b" data-ph="' + esc(p.rk) + '" style="min-height:44px">📷 수리 사진</button>' + (S.phRk === p.rk ? vPhoto() : '');
+    else h += '<p class="s">📷 사진은 저장한 뒤 「내 일」 카드에서 붙일 수 있어요.</p>';
+    if (trip) {
+      h += '<div class="card"><div class="row"><b>손님 서명</b><button class="b" id="rpSignClr" style="min-height:36px;min-width:64px">지우기</button></div>' +
+        '<canvas id="rpSign" width="600" height="220" style="width:100%;height:160px;border:2px dashed #c9ccd1;border-radius:10px;background:#fff;touch-action:none"></canvas>' +
+        '<label class="row" style="justify-content:flex-start;gap:8px;font-size:14px"><input type="checkbox" id="rpNoSign"' + (p.noSign ? ' checked' : '') + ' style="width:20px;height:20px"> 서명 없이 (손님이 안 계심)</label></div>';
+    }
+    h += (p.mode === 'card' ? '<button class="b" id="rpSave" style="min-height:52px">💾 임시저장</button>' : '') +
+      '<button class="big" id="rpDone" style="margin-top:8px">✔ 수리 완료 · 저장</button>' +
+      '<p class="s" style="text-align:center">' + (trip || (p.mode === 'new') ? '출장은 바로 완료돼요.' : '입고 · 중고는 경리부 확인 뒤 완료돼요.') + ' 손님 완료 문자는 경리부가 보내요.</p>';
+    return h;
+  }
+  function rpBind(m) {
+    if (S.tab !== 'rep' || !S.rp) return;
+    var p = S.rp;
+    var back = $('rpBack'); if (back) back.onclick = function () { rpKeep(); go('mine'); };
+    Array.prototype.forEach.call(m.querySelectorAll('[data-k]'), function (el) { el.oninput = function () { p[el.getAttribute('data-k')] = el.value; rpKeep(); }; });
+    var fee = $('rpFee'); if (fee) { fee.oninput = function () { p.tripFee = Number(fee.value.replace(/[^0-9]/g, '')) || 0; rpKeep(); }; fee.onchange = function () { draw(); }; }
+    var vis = $('rpVisit'); if (vis) vis.onchange = function () { p.visit = vis.checked; rpKeep(); };
+    var ns = $('rpNoSign'); if (ns) ns.onchange = function () { p.noSign = ns.checked; rpKeep(); };
+    Array.prototype.forEach.call(m.querySelectorAll('[data-pay]'), function (b) { b.onclick = function () { p.payType = b.getAttribute('data-pay'); rpKeep(); draw(); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-word]'), function (b) { b.onclick = function () { var w = b.getAttribute('data-word'); p.repair = (p.repair ? p.repair.replace(/\s+$/, '') + ', ' : '') + w; rpKeep(); draw(); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-pq]'), function (b) {
+      b.onclick = function () {
+        var v = b.getAttribute('data-pq').split('|'), i = Number(v[0]);
+        if (v[1] === 'x') p.parts.splice(i, 1); else p.parts[i].qty = Math.max(1, (Number(p.parts[i].qty) || 1) + Number(v[1]));
+        rpKeep(); draw();
+      };
+    });
+    var pgo = $('rpPgo');
+    if (pgo) {
+      var find = function () {
+        var q = $('rpPq').value.trim(); if (q.length < 2) { toast('두 글자 이상 넣어 주세요.'); return; }
+        $('rpPres').innerHTML = '<div class="s">찾는 중...</div>';
+        post({ a: 'parts', q: q }).then(function (r) {
+          if (!r.ok || !r.matches.length) { $('rpPres').innerHTML = '<div class="s">' + esc(r.error || '못 찾았어요.') + '</div>'; return; }
+          S.rpRes = r.matches;
+          $('rpPres').innerHTML = '<div class="list">' + r.matches.slice(0, 12).map(function (x, i) {
+            return '<button data-padd="' + i + '" style="min-height:52px"><span>' + esc(x.name) + '<br><small>' + esc([x.code, x.spec, x.stock != null ? '재고 ' + x.stock : ''].filter(Boolean).join(' · ')) + '</small></span><small>' + won(x.price) + '원 ＋</small></button>';
+          }).join('') + '</div>';
+          Array.prototype.forEach.call($('rpPres').querySelectorAll('[data-padd]'), function (b) {
+            b.onclick = function () { var x = S.rpRes[Number(b.getAttribute('data-padd'))]; p.parts.push({ name: x.name, code: x.code || '', spec: x.spec || '', price: Number(x.price) || 0, qty: 1 }); rpKeep(); draw(); toast(x.name + ' 추가'); };
+          });
+        });
+      };
+      pgo.onclick = find; $('rpPq').onkeydown = function (e) { if (e.key === 'Enter') find(); };
+    }
+    var padd = $('rpPadd'); if (padd) padd.onclick = function () {
+      var n = $('rpPn').value.trim(), pr = Number($('rpPp').value.replace(/[^0-9]/g, '')) || 0;
+      if (!n) { toast('부품 이름을 넣어 주세요.'); return; }
+      p.parts.push({ name: n, price: pr, qty: 1 }); rpKeep(); draw();
+    };
+    var rf = $('rpFind'); if (rf) rf.onclick = function () {
+      var q = (p.customer || '').trim(); if (q.length < 2) { toast('손님 이름을 두 글자 이상 넣어 주세요.'); return; }
+      $('rpFound').innerHTML = '<div class="s">찾는 중...</div>';
+      post({ a: 'cust', q: q }).then(function (r) {
+        if (!r.ok || !r.items.length) { $('rpFound').innerHTML = '<div class="s">못 찾았어요. 그대로 새 손님으로 적어 주세요.</div>'; return; }
+        S.rpCu = r.items;
+        $('rpFound').innerHTML = '<div class="list">' + r.items.slice(0, 8).map(function (c, i) { return '<button data-cpick="' + i + '"><span>' + esc(c.name) + '<br><small>' + esc([c.phone, c.region, c.lastMachine].filter(Boolean).join(' · ')) + '</small></span><small>고르기</small></button>'; }).join('') + '</div>';
+        Array.prototype.forEach.call($('rpFound').querySelectorAll('[data-cpick]'), function (b) {
+          b.onclick = function () { var c = S.rpCu[Number(b.getAttribute('data-cpick'))]; p.customer = c.name; p.phone = c.phone || ''; p.region = c.region || ''; if (!p.machine && c.lastMachine) p.machine = String(c.lastMachine).split(' ')[0]; rpKeep(); draw(); };
+        });
+      });
+    };
+    // 서명
+    var cv = $('rpSign');
+    if (cv) {
+      var ctx = cv.getContext('2d'); ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.strokeStyle = '#111';
+      if (p.sign) { var im = new Image(); im.onload = function () { ctx.drawImage(im, 0, 0); }; im.src = p.sign; }
+      var drawing = false;
+      var pt = function (e) { var r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height }; };
+      cv.onpointerdown = function (e) { drawing = true; cv.setPointerCapture(e.pointerId); var q = pt(e); ctx.beginPath(); ctx.moveTo(q.x, q.y); };
+      cv.onpointermove = function (e) { if (!drawing) return; var q = pt(e); ctx.lineTo(q.x, q.y); ctx.stroke(); };
+      cv.onpointerup = cv.onpointercancel = function () { if (!drawing) return; drawing = false; p.sign = cv.toDataURL('image/png'); };
+      $('rpSignClr').onclick = function () { ctx.clearRect(0, 0, cv.width, cv.height); p.sign = ''; };
+    }
+    var sg = $('rpStartGo'); if (sg) sg.onclick = function () {
+      if (!(p.customer || '').trim()) { toast(p.type === '중고' ? '중고 기계 이름을 넣어 주세요.' : '손님 이름을 넣어 주세요.'); return; }
+      sg.disabled = true; sg.textContent = '시작하는 중...';
+      post({ a: 'tr_start', type: p.type, uid: p.uid, customer: p.customer, phone: p.phone, region: p.region, machine: p.machine, model: p.model, memo: p.memo }).then(function (r) {
+        if (!r.ok) { sg.disabled = false; sg.textContent = '시작 (수리중으로)'; toast(r.error || '못 했어요.'); return; }
+        toast('시작했어요. 「내 일」 에 들어갔어요.'); loadHome(); rpOpen(r.rk);
+      });
+    };
+    var body = function () { return { rk: p.rk, uid: p.uid, customer: p.customer, phone: p.phone, region: p.region, machine: p.machine, model: p.model, repair: p.repair, tripFee: Number(p.tripFee) || 0, payType: p.payType, parts: p.parts, hours: p.hours, visit: p.visit, noSign: p.noSign, sign: p.sign }; };
+    var sv = $('rpSave'); if (sv) sv.onclick = function () {
+      sv.disabled = true; toast('저장하는 중...');
+      var b = body(); b.a = 'tr_save';
+      post(b).then(function (r) { sv.disabled = false; if (r.ok) { rpForget(); toast('임시저장했어요.' + (r.stockWarn ? ' ' + r.stockWarn : '')); } else toast('저장 실패: ' + (r.error || '') + ' — 이 폰에는 남아 있어요.'); });
+    };
+    var dn = $('rpDone'); if (dn) dn.onclick = function () {
+      var trip = p.type === '출장';
+      if (!(p.repair || '').trim()) { toast('수리 내용을 적어 주세요.'); return; }
+      if (p.mode === 'new' && (!(p.customer || '').trim() || !(p.machine || '').trim())) { toast('손님 이름과 기종을 넣어 주세요.'); return; }
+      if (trip && !p.sign && !p.noSign) { toast('손님 서명을 받아 주세요.'); return; }
+      if (!confirm('합계 ' + won((Number(p.tripFee) || 0) + rpPartsSum()) + '원으로 수리 완료할까요?')) return;
+      dn.disabled = true; dn.textContent = '저장하는 중...';
+      var b = body(); b.a = p.mode === 'new' ? 'tr_new' : 'tr_done';
+      post(b).then(function (r) {
+        if (!r.ok) { dn.disabled = false; dn.textContent = '✔ 수리 완료 · 저장'; toast('저장 실패: ' + (r.error || '') + ' — 입력한 건 이 폰에 남아 있어요. 다시 눌러 주세요.'); rpKeep(); return; }
+        rpForget();
+        toast(r.finalized === false ? '저장했어요. 경리부 확인을 기다려요.' : '수리 완료로 저장했어요.' + (r.stockWarn ? ' ' + r.stockWarn : ''));
+        S.rp = null; loadHome(); go('mine');
+      });
+    };
+  }
+
   /* ───── 수리 사진 (RepairPhoto.gs) — 한 건 5장까지, 손님 거래명세서 링크에 보임 ───── */
   function vPhoto() {
     var p = S.ph;
@@ -477,6 +678,9 @@
   function bind() {
     var m = $('main');
     var sb = $('startBtn'); if (sb) sb.onclick = function () { S.start = !S.start; draw(); };
+    Array.prototype.forEach.call(m.querySelectorAll('[data-kind]'), function (b) { b.onclick = function (e) { e.preventDefault(); var k = b.getAttribute('data-kind'); S.start = false; if (k === '출장') rpNewTrip(); else rpStart(k); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-rp]'), function (b) { b.onclick = function () { rpOpen(b.getAttribute('data-rp')); }; });
+    rpBind(m);
     var p1 = $('pushOn'), p2 = $('pushOn2'); if (p1) p1.onclick = pushOn; if (p2) p2.onclick = pushOn;
     var o = $('out'); if (o) o.onclick = function () { if (confirm('이 폰에서 로그아웃할까요?')) logout(); };
     var eg = $('eGo'); if (eg) { eg.onclick = errFind; $('eq').onkeydown = function (e) { if (e.key === 'Enter') errFind(); }; }
