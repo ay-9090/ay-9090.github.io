@@ -933,7 +933,7 @@
   /* ───── 알림 (Firebase) ───── */
   function pushState() {
     if (!('Notification' in window) || !('serviceWorker' in navigator)) return isIOS() ? '홈 화면에 추가 필요' : '이 폰은 안 됨';
-    if (Notification.permission === 'granted' && ls('ayt_push')) return '켜짐';
+    if (Notification.permission === 'granted' && ls('ayt_push') && !(S.home && S.home.pushOk === false)) return '켜짐';   // 서버에 켜진 폰이 없으면 꺼짐 (2026-11-29)
     if (Notification.permission === 'denied') return '막힘 — 폰 설정에서 허용';
     return '꺼짐';
   }
@@ -976,7 +976,10 @@
     if (!('Notification' in window) || Notification.permission !== 'granted' || !('serviceWorker' in navigator)) return;
     navigator.serviceWorker.register('/tech/firebase-messaging-sw.js', { scope: '/tech/' }).then(function (reg) {
       return messaging().getToken({ vapidKey: VAPID, serviceWorkerRegistration: reg });
-    }).then(function (tok) { if (tok) post({ a: 'push_reg', token: tok, ua: navigator.userAgent }).then(function (r) { if (r.ok) ls('ayt_push', '1'); }); }).catch(function () {});
+    }).then(function (tok) {
+      if (!tok) throw new Error('no token');
+      return post({ a: 'push_reg', token: tok, ua: navigator.userAgent }).then(function (r) { if (r.ok) { ls('ayt_push', '1'); if (S.home) S.home.pushOk = true; } else ls('ayt_push', null); draw(); });
+    }).catch(function () { ls('ayt_push', null); draw(); });   // 등록 실패 → 「알림 켜기」 안내가 다시 뜨게
   }
 
   /* ───── 버튼 연결 ───── */
