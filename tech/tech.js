@@ -98,6 +98,7 @@
     else if (S.tab === 'err') m.innerHTML = vErr();
     else if (S.tab === 'appr') m.innerHTML = vAppr();
     else if (S.tab === 'solve') m.innerHTML = vSolve();
+    else if (S.tab === 'sch') m.innerHTML = vSch();
     else if (S.tab === 'rep') { try { m.innerHTML = vRep(); } catch (e) { rpForget(); S.rp = null; S.tab = 'mine'; m.innerHTML = vMine(); toast('수리 화면을 못 열었어요. 다시 눌러 주세요.'); } }
     else m.innerHTML = vMore();
     bind();
@@ -633,6 +634,7 @@
     all.forEach(function (x) { if (cnt[x.type] !== undefined) cnt[x.type]++; });
     var h = '<div class="chips sticky">' + ['전체', '출장', '입고'].map(function (k) { return '<button class="chip' + (S.rk === k ? ' on' : '') + '" data-rk="' + k + '">' + k + ' ' + cnt[k] + '</button>'; }).join('') + '</div>';
     if (!S.home) return h + '<div class="empty">불러오는 중...</div>';
+    if (S.home.canPick !== false) h += '<button type="button" class="big" id="schNew" style="min-height:52px">＋ 수리 일정 등록</button>';
     var list = all.filter(function (x) { return S.rk === '전체' || x.type === S.rk; });
     if (!list.length) return h + '<div class="empty">지금은 수리 요청이 없어요.</div>';
     list.sort(function (a, b) { return ((a.date || '9') + (a.time || '')) < ((b.date || '9') + (b.time || '')) ? -1 : 1; });
@@ -643,6 +645,91 @@
       h += reqRow(x);
     });
     return h + '</div><p class="s" style="text-align:center">건을 누르면 내용 · 전화 · 길찾기가 나와요. 먼저 누른 기사님이 맡아요.</p>';
+  }
+  /* ───── ＋ 수리 일정 등록 (2026-12-24 사장님) — 서버 TechSched.gs · 경리부 접수와 같은 기록 한 줄, 손님 문자 없음 ───── */
+  function schOpen() {
+    if (!S.sch) S.sch = { uid: uid(), type: '출장', customer: '', phone: '', region: '', machine: '', model: '', memo: '', date: S.home.today, time: '', who: 'me', seen: [], dup: null };
+    S.tab = 'sch'; S.schMc = null; $('hdT').textContent = '수리 일정 등록'; drawNav(); window.scrollTo(0, 0); draw(); schMc();
+  }
+  function schDay(n) { var d = new Date(S.home.today + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  function schDup(p) {
+    if (!p.dup) return '';
+    return '<div class="note" id="schDup" role="alert"><b>이 손님은 아직 안 끝난 접수가 있어요</b>' + p.dup.map(function (x) {
+      return '<div style="margin-top:6px">' + esc([x.type, x.customer, x.machine].filter(Boolean).join(' · ')) + '<br><span class="s">' + esc((x.date ? x.date.slice(5).replace('-', '/') + ' · ' : '') + x.who) + '</span></div>';
+    }).join('') + '<div class="btns" style="grid-template-columns:1fr 1fr;margin-top:10px"><button type="button" class="b" id="schStop">등록 안 함</button><button type="button" class="b r" id="schForce">다른 건이라 등록</button></div></div>';
+  }
+  function vSch() {
+    var p = S.sch, on = function (v) { return v ? ' on' : ''; }, chip = function (k, v, t) { return '<button type="button" class="eg' + on(p[k] === v) + '" data-sch="' + k + '" data-v="' + esc(v) + '" aria-pressed="' + (p[k] === v) + '">' + esc(t) + '</button>'; };
+    var td = S.home.today, tm = schDay(1);
+    return '<div class="fd"><label>어디서 고쳐요?</label><div class="ec">' + chip('type', '출장', '🚚 출장') + chip('type', '입고', '🏭 입고') + '</div></div>' +
+      '<div class="fd"><label for="schC">손님 이름</label><div class="ir"><input class="in" id="schC" data-sk="customer" value="' + esc(p.customer) + '" placeholder="예) 김농부" autocomplete="off" maxlength="40"><button type="button" class="pb" id="schFind" aria-label="고객 찾기">🔍</button></div>' +
+      '<div class="s">🔍 를 누르면 연락처 · 주소가 채워져요. 새 손님은 그대로 적어 주세요.</div><div id="schFound"></div></div>' +
+      fld('schP', '연락처', p.phone, 'data-sk="phone" inputmode="tel" placeholder="예) 010-1234-5678" maxlength="20"') +
+      fld('schR', p.type === '출장' ? '출장 주소' : '주소', p.region, 'data-sk="region" placeholder="예) 안동시 풍산읍" maxlength="80"', p.type === '출장' ? '' : '(없어도 돼요)') +
+      '<div id="schMc"></div>' +
+      '<div class="fd"><label for="schM">기계</label><select class="in" id="schM" data-sk="machine"><option value="">고르기</option>' + MACH.map(function (t) { return '<option' + (p.machine === t ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select></div>' +
+      fld('schMo', '모델', p.model, 'data-sk="model" placeholder="예) YT357" maxlength="40"', '(몰라도 돼요)') +
+      '<div class="fd"><label for="schW">수리 내용</label><textarea class="in" id="schW" data-sk="memo" rows="3" maxlength="300" placeholder="예) 시동이 안 걸림">' + esc(p.memo) + '</textarea></div>' +
+      '<div class="fd"><label for="schD">예정일</label><div class="ec">' + chip('date', td, '오늘') + chip('date', tm, '내일') + '</div><input class="in" type="date" id="schD" data-sk="date" min="' + td + '" value="' + esc(p.date) + '"></div>' +
+      '<div class="fd"><label for="schT">시간 <span class="lh">(비워 두면 시간 미정)</span></label><div class="ir"><input class="in" type="time" id="schT" data-sk="time" value="' + esc(p.time) + '"><button type="button" class="b" id="schT0" style="white-space:nowrap;padding:0 14px">시간 미정</button></div></div>' +
+      '<div class="fd"><label>누가 맡아요?</label><div class="ec">' + chip('who', 'me', '나 (' + S.home.name + ')') + chip('who', 'open', '담당 미정') + '</div><div class="s">' +
+      (p.who === 'me' ? '등록하면 바로 「내 일」에 들어가요.' : '「수리 요청」 목록에 올라가고, 먼저 누른 기사님이 맡아요.') + '</div></div>' + schDup(p) +
+      '<div class="er" id="schEr" role="alert"></div><div style="height:72px"></div>' +
+      '<div class="ft"><button type="button" class="fb bk" id="schX">취소</button><button type="button" class="fb ok" id="schGo">일정 등록</button></div>';
+  }
+  /* 보유 기계 — 이 칸만 다시 그림 (적는 중에 키보드가 안 내려가게) */
+  function schMcDraw() {
+    var box = $('schMc'), p = S.sch; if (!box || !p) return;
+    var l = S.schMc && S.schMc.c === p.customer.trim() ? S.schMc.items : null;
+    box.innerHTML = l && l.length ? '<div class="fd"><label>이 손님 기계 <span class="lh">— 누르면 채워져요</span></label><div class="ec">' + l.map(function (x, i) { return '<button type="button" class="eg" data-smc="' + i + '">' + esc([x.type, x.model].filter(Boolean).join(' ')) + '</button>'; }).join('') + '</div></div>' : '';
+    Array.prototype.forEach.call(box.querySelectorAll('[data-smc]'), function (b) {
+      b.onclick = function () { var x = l[Number(b.getAttribute('data-smc'))]; p.machine = MACH.indexOf(x.type) >= 0 ? x.type : '기타'; p.model = x.model || ''; $('schM').value = p.machine; $('schMo').value = p.model; };
+    });
+  }
+  function schMc() {
+    var p = S.sch, c = p.customer.trim(); if (!c) { S.schMc = null; schMcDraw(); return; }
+    if (S.schMc && S.schMc.c === c) { schMcDraw(); return; }
+    var q = S.schMc = { c: c, items: null }; schMcDraw();
+    post({ a: 'mc_list', customer: c }).then(function (r) { if (S.schMc !== q) return; q.items = r.ok ? r.items : []; if (S.tab === 'sch' && S.sch === p) schMcDraw(); });
+  }
+  function schSend() {
+    var p = S.sch, er = $('schEr'), need = [['customer', '손님 이름을 넣어 주세요.', 'schC'], ['phone', '연락처를 넣어 주세요.', 'schP'], ['region', '출장 주소를 넣어 주세요.', 'schR'], ['machine', '기계를 골라 주세요.', 'schM'], ['memo', '수리 내용을 넣어 주세요.', 'schW'], ['date', '예정일을 골라 주세요.', 'schD']];
+    if (p.busy) return;
+    for (var i = 0; i < need.length; i++) if (!String(p[need[i][0]] || '').trim() && !(need[i][0] === 'region' && p.type !== '출장')) { er.textContent = need[i][1]; toast(need[i][1]); $(need[i][2]).focus(); return; }
+    p.busy = true; p.dup = null; er.textContent = '';
+    Array.prototype.forEach.call($('main').querySelectorAll('input,select,textarea,button'), function (x) { x.disabled = true; }); $('schGo').textContent = '등록하는 중...';
+    post({ a: 'sch_add', uid: p.uid, type: p.type, customer: p.customer, phone: p.phone, region: p.region, machine: p.machine, model: p.model, memo: p.memo, date: p.date, time: p.time, who: p.who, seen: p.seen }).then(function (r) {
+      p.busy = false; if (S.sch !== p || r.badKey) return;
+      if (r.ok) { var w = r.who || p.who; S.sch = null; S.rk = '전체'; toast(r.note || (w === 'me' ? '등록했어요. 「내 일」에 들어갔어요.' : '등록했어요. 「수리 요청」에 올라갔어요.')); if (S.tab === 'sch') go(w === 'me' ? 'mine' : 'req'); else loadHome(); return; }
+      if (r.dup && r.dup.length) p.dup = r.dup;
+      if (S.tab !== 'sch') return;
+      draw(); schMcDraw();
+      if (p.dup) $('schDup').scrollIntoView({ block: 'center' }); else { $('schEr').textContent = r.error || '등록하지 못했어요. 다시 눌러 주세요.'; toast(r.error || '등록하지 못했어요. 다시 눌러 주세요.'); }
+    });
+  }
+  function schBind(m) {
+    var nw = $('schNew'); if (nw) nw.onclick = schOpen;
+    if (S.tab !== 'sch' || !S.sch) return;
+    var p = S.sch, all = function (q, f) { Array.prototype.forEach.call(m.querySelectorAll(q), f); };
+    all('[data-sk]', function (el) { el.oninput = el.onchange = function () { var k = el.getAttribute('data-sk'); p[k] = el.value; if (k === 'date') all('[data-sch=date]', function (b) { var o = b.getAttribute('data-v') === p.date; b.classList.toggle('on', o); b.setAttribute('aria-pressed', o); }); }; });
+    all('[data-sch]', function (b) { b.onclick = function () { p[b.getAttribute('data-sch')] = b.getAttribute('data-v'); draw(); schMcDraw(); }; });
+    $('schC').onblur = function () { if (S.tab === 'sch') schMc(); };
+    $('schT0').onclick = function () { p.time = ''; $('schT').value = ''; };
+    $('schFind').onclick = function () {
+      var q = p.customer.trim(), box = $('schFound'); if (q.length < 2) { toast('이름을 두 글자 이상 넣어 주세요.'); return; }
+      box.innerHTML = '<div class="s">찾는 중...</div>';
+      post({ a: 'cust', q: q }).then(function (r) {
+        if (S.sch !== p || !box.isConnected || p.customer.trim() !== q) { if (box.isConnected) box.innerHTML = ''; return; }
+        if (!r.ok) { box.innerHTML = '<div class="s">' + esc(r.error || '못 찾았어요.') + '</div>'; return; }
+        if (!r.items.length) { box.innerHTML = '<div class="s">기존 기록이 없어요. 새 손님으로 적어 주세요.</div>'; return; }
+        box.innerHTML = '<div class="list">' + r.items.slice(0, 8).map(function (c, i) { return '<button type="button" data-spick="' + i + '"><span>' + esc(c.name) + '<br><small>' + esc([c.phone, c.region].filter(Boolean).join(' · ')) + '</small></span><small>고르기</small></button>'; }).join('') + '</div>';
+        Array.prototype.forEach.call(box.querySelectorAll('[data-spick]'), function (b) { b.onclick = function () { var c = r.items[Number(b.getAttribute('data-spick'))]; p.customer = c.name; p.phone = c.phone || ''; p.region = c.region || ''; p.machine = ''; p.model = ''; draw(); schMc(); }; });
+      });
+    };
+    $('schX').onclick = function () { if ((p.customer || p.phone || p.memo) && !confirm('적던 내용을 지우고 나갈까요?')) return; S.sch = null; go('req'); };
+    $('schGo').onclick = schSend;
+    var st = $('schStop'); if (st) st.onclick = function () { S.sch = null; go('req'); };
+    var fo = $('schForce'); if (fo) fo.onclick = function () { p.seen = p.seen.concat(p.dup.map(function (x) { return x.rk; })); schSend(); };
   }
   function loadHome() {
     S.busy = true;
@@ -1178,7 +1265,7 @@
     });
     var te = $('toErr'); if (te) te.onclick = function () { go('err'); };
     var ts = $('toSolve'); if (ts) ts.onclick = function () { go('solve'); };
-    svBind(m);
+    svBind(m); schBind(m);
     var sb2 = $('sBack'); if (sb2) sb2.onclick = function () { S.sWho = ''; draw(); };
     var sm = $('sMine'); if (sm) sm.onclick = function () { S.sWho = ls('ayt_name'); S.sales = null; draw(); loadSales(); };
     Array.prototype.forEach.call(m.querySelectorAll('[data-rk]'), function (b) { b.onclick = function () { S.rk = b.getAttribute('data-rk'); draw(); }; });
