@@ -690,8 +690,9 @@
     var l = S.schMc && S.schMc.c === p.customer.trim() ? S.schMc.items : null;
     box.innerHTML = l && l.length ? '<div class="fd"><label>이 손님 기계 <span class="lh">— 누르면 채워져요</span></label><div class="ec">' + l.map(function (x, i) { return '<button type="button" class="eg" data-smc="' + i + '">' + esc([x.type, x.model].filter(Boolean).join(' ')) + '</button>'; }).join('') + '</div></div>' : '';
     Array.prototype.forEach.call(box.querySelectorAll('[data-smc]'), function (b) {
-      b.onclick = function () { var x = l[Number(b.getAttribute('data-smc'))]; if (p.pick) p.pick.mc = true; p.machine = MACH.indexOf(x.type) >= 0 ? x.type : '기타'; p.model = x.model || ''; $('schM').value = p.machine; $('schMo').value = p.model; };
+      b.onclick = function () { if (p.busy) return; var x = l[Number(b.getAttribute('data-smc'))]; if (p.pick) p.pick.mc = true; p.machine = MACH.indexOf(x.type) >= 0 ? x.type : '기타'; p.model = x.model || ''; $('schM').value = p.machine; $('schMo').value = p.model; };
     });
+    schLock();
   }
   function schMc() {   // 찾아서 고른 손님만 (이름만 적은 손님 · 동명이인은 남의 기계가 섞일 수 있어 안 보여 줌)
     var p = S.sch, k = p.pick; if (!k) { S.schMc = null; schMcDraw(); return; }
@@ -732,18 +733,18 @@
     var nw = $('schNew'); if (nw) nw.onclick = schOpen;
     if (S.tab !== 'sch' || !S.sch) return;
     var p = S.sch, all = function (q, f) { Array.prototype.forEach.call(m.querySelectorAll(q), f); };
-    all('[data-sk]', function (el) { el.oninput = el.onchange = function () { var k = el.getAttribute('data-sk'); if (p[k] === el.value) return; p[k] = el.value; if (k === 'customer' || k === 'phone') schUnpick(p, k); if (k === 'date') all('[data-sch=date]', function (b) { var o = b.getAttribute('data-v') === p.date; b.classList.toggle('on', o); b.setAttribute('aria-pressed', o); }); }; });
-    all('[data-sch]', function (b) { b.onclick = function () { p[b.getAttribute('data-sch')] = b.getAttribute('data-v'); draw(); schMcDraw(); }; });
+    all('[data-sk]', function (el) { el.oninput = el.onchange = function () { var k = el.getAttribute('data-sk'); if (p.busy || p[k] === el.value) return; p[k] = el.value; if (k === 'customer' || k === 'phone') schUnpick(p, k); if (k === 'date') all('[data-sch=date]', function (b) { var o = b.getAttribute('data-v') === p.date; b.classList.toggle('on', o); b.setAttribute('aria-pressed', o); }); }; });
+    all('[data-sch]', function (b) { b.onclick = function () { if (p.busy) return; p[b.getAttribute('data-sch')] = b.getAttribute('data-v'); draw(); schMcDraw(); }; });
     $('schT0').onclick = function () { p.time = ''; $('schT').value = ''; };
     $('schFind').onclick = function () {
-      var q = p.customer.trim(), box = $('schFound'); if (q.length < 2) { toast('이름을 두 글자 이상 넣어 주세요.'); return; }
+      var q = p.customer.trim(), tel = p.phone, box = $('schFound'); if (q.length < 2) { toast('이름을 두 글자 이상 넣어 주세요.'); return; }
       box.innerHTML = '<div class="s">찾는 중...</div>';
       post({ a: 'cust', q: q }).then(function (r) {
-        if (S.sch !== p || !box.isConnected || p.busy || p.customer.trim() !== q) { if (box.isConnected) box.innerHTML = ''; return; }
+        if (S.sch !== p || !box.isConnected || p.busy || p.phone !== tel || p.customer.trim() !== q) { if (box.isConnected) box.innerHTML = ''; return; }
         if (!r.ok) { box.innerHTML = '<div class="s">' + esc(r.error || '못 찾았어요.') + '</div>'; return; }
         if (!r.items.length) { box.innerHTML = '<div class="s">기존 기록이 없어요. 새 손님으로 적어 주세요.</div>'; return; }
         box.innerHTML = '<div class="list">' + r.items.slice(0, 8).map(function (c, i) { return '<button type="button" data-spick="' + i + '"><span>' + esc(c.name) + '<br><small>' + esc([c.phone, c.region].filter(Boolean).join(' · ')) + '</small></span><small>고르기</small></button>'; }).join('') + '</div>';
-        Array.prototype.forEach.call(box.querySelectorAll('[data-spick]'), function (b) { b.onclick = function () { var c = r.items[Number(b.getAttribute('data-spick'))]; p.customer = c.name; p.phone = c.phone || ''; p.region = c.region || ''; p.machine = ''; p.model = ''; p.seen = []; p.dup = null; p.pick = { name: c.name, phone: p.phone, region: p.region, mc: false }; draw(); schMc(); }; });
+        Array.prototype.forEach.call(box.querySelectorAll('[data-spick]'), function (b) { b.onclick = function () { if (p.busy) return; var c = r.items[Number(b.getAttribute('data-spick'))]; p.customer = c.name; p.phone = c.phone || ''; p.region = c.region || ''; p.machine = ''; p.model = ''; p.seen = []; p.dup = null; p.pick = { name: c.name, phone: p.phone, region: p.region, mc: false }; draw(); schMc(); }; });
       });
     };
     $('schX').onclick = function () { if (p.busy) return; if (p.unk ? !confirm('아까 등록이 됐는지 확인이 안 됐어요. 나간 뒤 「내 일」 · 「수리 요청」을 먼저 봐 주세요. 나갈까요?') : (p.customer || p.phone || p.memo) && !confirm('적던 내용을 지우고 나갈까요?')) return; S.sch = null; go('req'); };
@@ -1285,7 +1286,7 @@
     });
     var te = $('toErr'); if (te) te.onclick = function () { go('err'); };
     var ts = $('toSolve'); if (ts) ts.onclick = function () { go('solve'); };
-    svBind(m); schBind(m);
+    svBind(m); schBind(m); schLock();
     var sb2 = $('sBack'); if (sb2) sb2.onclick = function () { S.sWho = ''; draw(); };
     var sm = $('sMine'); if (sm) sm.onclick = function () { S.sWho = ls('ayt_name'); S.sales = null; draw(); loadSales(); };
     Array.prototype.forEach.call(m.querySelectorAll('[data-rk]'), function (b) { b.onclick = function () { S.rk = b.getAttribute('data-rk'); draw(); }; });
