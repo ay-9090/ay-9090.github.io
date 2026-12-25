@@ -38,7 +38,7 @@
       return r;
     }).catch(function () { return k0 && k0 !== ls('ayt_key') ? never : { ok: false, net: true, error: '연결이 안 됐어요. 신호를 확인하고 다시 해 주세요.' }; });
   }
-  function logout() { bkWipe(); S.ap = null; ls('ayt_ap', null); ls('ayt_role', null); ls('ayt_key', null); ls('ayt_at', null); ls('ayt_name', null); showLogin(); }
+  function logout() { apWipe(); S.busy = false; S.apN = 0; ['home', 'sales', 'sAll', 'cr', 'cd', 'ch'].forEach(function (k) { S[k] = null; }); ls('ayt_ap', null); ls('ayt_role', null); ls('ayt_key', null); ls('ayt_at', null); ls('ayt_name', null); showLogin(); }
   function standalone() { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; }
   function isIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent); }
 
@@ -747,11 +747,12 @@
   /* ───── 승인함 (사장님) — OwnerApp.gs. 승인 비밀번호 한 번 → 30일 (2026-11-29) ───── */
   function loadApprCount() { if (!admin()) return; post({ a: 'appr_count' }).then(function (r) { if (r.ok) { S.apN = r.n; drawNav(); } }); }
   function loadAppr() {
-    if (!ls('ayt_ap')) { S.ap = { needPin: true }; draw(); return; }
+    if (!ls('ayt_ap')) { apWipe(); S.ap = { needPin: true }; draw(); return; }
+    var n = S.apSeq = (S.apSeq || 0) + 1, sess = ls('ayt_ap');
     S.ap = null; draw();
-    post({ a: 'appr_list', sess: ls('ayt_ap') }).then(function (r) {
-      if (r.needPin) { ls('ayt_ap', null); S.ap = { needPin: true }; }
-      else { S.ap = r; if (r.ok) { S.apN = (r.wait || []).length + bankN(); drawNav(); } }
+    post({ a: 'appr_list', sess: sess }).then(function (r) {
+      if (n !== S.apSeq || bkStop(r, sess)) return;   // 늦게 온 앞 답 · 승인 비밀번호 끝남
+      S.ap = r; if (r.ok) { S.apN = (r.wait || []).length + bankN(); drawNav(); }
       if (S.tab === 'appr') draw();
     });
     loadBank();
@@ -759,10 +760,12 @@
   /* 통장 입금 (BankIn.gs) — 농협 입금 문자 → 미수 후보 → [입금 처리] */
   function bkId(x) { return [x.rn, x.key, x.id || ''].join('|'); }   // 통장 줄 · 회차 · 작업 — 목록 순서가 바뀌어도 다른 카드에 안 붙게
   function bkWipe() { S.bkSeq = (S.bkSeq || 0) + 1; S.bk = S.bkF = S.bkH = null; S.bkErr = false; }
+  /* 승인함에 들고 있던 손님 자료를 모두 버림 */
+  function apWipe() { bkWipe(); S.apSeq = (S.apSeq || 0) + 1; S.ap = S.op = S.opP = S.dev = null; S.opQ = ''; }
   /* 승인 비밀번호가 끝났거나 그사이 로그인이 바뀐 답이면 true — 뒤를 멈춤 */
   function bkStop(r, sess) {
     if (sess !== ls('ayt_ap')) return true; if (!r.needPin) return false;
-    ls('ayt_ap', null); bkWipe(); S.ap = { needPin: true }; if (S.tab === 'appr') draw(); return true;
+    ls('ayt_ap', null); apWipe(); S.ap = { needPin: true }; if (S.tab === 'appr') draw(); return true;
   }
   function loadBank() {
     var n = S.bkSeq = (S.bkSeq || 0) + 1, sess = ls('ayt_ap');
