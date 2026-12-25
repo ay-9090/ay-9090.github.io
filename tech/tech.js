@@ -31,13 +31,14 @@
   function won(v) { return Math.round(Number(v) || 0).toLocaleString('ko-KR'); }
   function toast(t) { var e = $('toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(function () { e.style.display = 'none'; }, 3200); }
   function post(body) {
-    body.app = 'tech'; if (!body.key && ls('ayt_key')) body.key = ls('ayt_key');
+    body.app = 'tech'; if (!body.key && ls('ayt_key')) body.key = ls('ayt_key'); var k0 = ls('ayt_key') || '', never = new Promise(function () {});
     return fetch(API, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.json(); }).then(function (r) {
-      if (r && r.badKey) { logout(); }
+      if (k0 && k0 !== ls('ayt_key')) return never;   // 그사이 로그아웃 · 다른 사람 로그인 — 앞 사람 답은 버림
+      if (r && r.badKey) { logout(); return never; }
       return r;
-    }).catch(function () { return { ok: false, error: '연결이 안 됐어요. 신호를 확인하고 다시 해 주세요.' }; });
+    }).catch(function () { return k0 && k0 !== ls('ayt_key') ? never : { ok: false, net: true, error: '연결이 안 됐어요. 신호를 확인하고 다시 해 주세요.' }; });
   }
-  function logout() { ls('ayt_ap', null); ls('ayt_role', null); ls('ayt_key', null); ls('ayt_at', null); ls('ayt_name', null); showLogin(); }
+  function logout() { apWipe(); S.busy = false; S.apN = 0; ['home', 'sales', 'sAll', 'cr', 'cd', 'ch'].forEach(function (k) { S[k] = null; }); ls('ayt_ap', null); ls('ayt_role', null); ls('ayt_key', null); ls('ayt_at', null); ls('ayt_name', null); showLogin(); }
   function standalone() { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; }
   function isIOS() { return /iPhone|iPad|iPod/.test(navigator.userAgent); }
 
@@ -746,18 +747,61 @@
   /* ───── 승인함 (사장님) — OwnerApp.gs. 승인 비밀번호 한 번 → 30일 (2026-11-29) ───── */
   function loadApprCount() { if (!admin()) return; post({ a: 'appr_count' }).then(function (r) { if (r.ok) { S.apN = r.n; drawNav(); } }); }
   function loadAppr() {
-    if (!ls('ayt_ap')) { S.ap = { needPin: true }; draw(); return; }
+    if (!ls('ayt_ap')) { apWipe(); S.ap = { needPin: true }; draw(); return; }
+    var n = S.apSeq = (S.apSeq || 0) + 1, sess = ls('ayt_ap');
     S.ap = null; draw();
-    post({ a: 'appr_list', sess: ls('ayt_ap') }).then(function (r) {
-      if (r.needPin) { ls('ayt_ap', null); S.ap = { needPin: true }; }
-      else { S.ap = r; if (r.ok) { S.apN = (r.wait || []).length + ((S.bk && S.bk.items) || []).length; drawNav(); } }
+    post({ a: 'appr_list', sess: sess }).then(function (r) {
+      if (n !== S.apSeq || bkStop(r, sess)) return;   // 늦게 온 앞 답 · 승인 비밀번호 끝남
+      S.ap = r; if (r.ok) { S.apN = (r.wait || []).length + bankN(); drawNav(); }
       if (S.tab === 'appr') draw();
     });
     loadBank();
   }
   /* 통장 입금 (BankIn.gs) — 농협 입금 문자 → 미수 후보 → [입금 처리] */
+  function bkId(x) { return [x.rn, x.key, x.id || ''].join('|'); }   // 통장 줄 · 회차 · 작업 — 목록 순서가 바뀌어도 다른 카드에 안 붙게
+  function bkWipe() { S.bkSeq = (S.bkSeq || 0) + 1; S.bk = S.bkF = S.bkH = null; S.bkErr = false; }
+  /* 승인함에 들고 있던 손님 자료를 모두 버림 */
+  function apWipe() { bkWipe(); S.apSeq = (S.apSeq || 0) + 1; S.ap = S.op = S.opP = S.dev = null; S.opQ = ''; }
+  /* 승인 비밀번호가 끝났거나 그사이 로그인이 바뀐 답이면 true — 뒤를 멈춤 */
+  function bkStop(r, sess) {
+    if (sess !== ls('ayt_ap')) return true; if (!r.needPin) return false;
+    ls('ayt_ap', null); apWipe(); S.ap = { needPin: true }; if (S.tab === 'appr') draw(); return true;
+  }
   function loadBank() {
-    post({ a: 'appr_bank', sess: ls('ayt_ap') }).then(function (r) { if (r.ok) { S.bk = r; S.apN = r.items.length + ((S.ap && S.ap.wait) || []).length; drawNav(); if (S.tab === 'appr') draw(); } });
+    var n = S.bkSeq = (S.bkSeq || 0) + 1, sess = ls('ayt_ap');
+    post({ a: 'appr_bank', sess: sess }).then(function (r) {
+      if (n !== S.bkSeq || bkStop(r, sess)) return;   // 늦게 온 앞 목록은 버림
+      S.bkErr = !r.ok;
+      if (r.ok) {
+        S.bk = r; var on = {}; r.items.concat(r.hold || []).forEach(function (x) { on[bkId(x)] = 1; });
+        if (S.bkH && !S.bkH.busy && !on[S.bkH.k]) S.bkH = null; if (S.bkF && !on[S.bkF.k]) S.bkF = null;
+        S.apN = bankN() + ((S.ap && S.ap.wait) || []).length; drawNav();
+      }
+      if (S.tab === 'appr') draw();
+    });
+  }
+  function bankN() { return S.bk && S.bk.ok ? S.bk.items.length + (S.bk.hold || []).length : 0; }
+  /* 저장하다 멈췄거나 나중에 지운 통장 입금 (서버 BankHold.gs) — 경리부 화면 「저장 확인 필요」 와 같은 글 · 같은 단추 */
+  function vHold(l) {
+    if (!l.length) return '';
+    return '<h2>🏦 저장 확인 필요 (' + l.length + ')</h2>' + l.map(function (x, i) {
+      var o = S.bkH && S.bkH.k === bkId(x) ? S.bkH : null, v = o && o.v, off = S.bkErr || (S.bkH && S.bkH.busy) ? ' disabled' : '', h = '<div class="card" style="border-color:#f59e0b;border-left:5px solid #f59e0b"><div class="row"><span class="t" style="font-size:18px">' + won(x.all) + '원</span><span class="s">' + esc(String(x.when).slice(5, 16)) + '</span></div>' +
+        '<div class="m"><b>' + esc(x.name || '(이름 없음)') + '</b>' + (x.cust ? ' → <b>' + esc(x.cust) + '</b>' + (x.p4 ? ' (끝 ' + esc(x.p4) + ')' : '') : '') + ' · 통장 끝 ' + esc(x.a4) + '</div>' + (x.label && x.kind !== 'repair' ? '<div class="s">' + esc(x.label) + (x.sid ? ' · ' + esc(x.sid) : '') + '</div>' : '');
+      if (!v) return h + '<div class="note">' + (x.gone ? esc(x.gone) : '저장하다가 멈췄어요. 돈을 다시 넣지 말고 결과를 먼저 확인해 주세요.') + '</div><button class="b p" data-bhck="' + i + '"' + off + '>' + (o ? '확인하는 중...' : '결과 확인') + '</button></div>';
+      var ln = function (k, t) { return '<div class="row"><span class="s">' + k + '</span><b>' + t + '</b></div>'; }, w, B = [], t = '';
+      if (v.gone) { w = '이 통장 입금으로 넣었던 돈을 나중에 앱에서 지웠어요. 다른 손님 돈이면 「입금 넣기」로 그 손님에게 넣은 뒤 [이대로 두기]를 눌러 주세요. 이미 다시 넣었다면 그대로 두면 돼요.'; B = [['keep', '이대로 두기', 1]]; }
+      else if (v.st === 'half') { w = '앞서 저장하다 연결이 끊겼어요. 돈을 다시 넣지 말고 아래에서 이어서 저장해 주세요.'; B = [['go', '이어서 저장', 1]]; }
+      else if (v.st === 'none') { w = '앞서 저장하다 연결이 끊겼는데, 확인해 보니 들어간 돈이 없어요.'; B = [['back', '미처리로 돌리기', 1]]; }
+      else w = '자동으로 확인할 수 없어요. 경리부와 입금 기록을 확인해 주세요. 확인 전에는 이 돈을 다시 넣지 마세요.';
+      if (v.amt !== v.all) t += ln('이번에 넣는 금액', won(v.amt) + '원');
+      if (v.rows && !v.gone) t += (v.st === 'bad' ? '' : ln('저장 확인된 금액', won(v.saved) + '원') + ln('아직 확인 안 된 금액', won(v.left) + '원')) + v.rows.map(function (r) { return '<div style="border-top:1px solid #eceef1;padding-top:6px"><div class="s">' + esc(r.d) + ' ' + esc(r.m) + '</div><b>' + won(r.put) + '원 · ' + esc(r.s) + '</b></div>'; }).join('');
+      if (!v.rows && !v.gone && v.was) {
+        var n = v.now, sum = function (q) { return q ? won(q.p.reduce(function (s, p) { return s + p[2]; }, 0)) + '원' : '?'; }, two = function (k, a, b) { return ln(k, a === b ? a : a + ' → <span style="color:#b45309">' + b + '</span>'); };
+        t += '<div class="s">넣기 전 → 지금 (달라진 것만 화살표)</div>' + two('손님이 낸 돈 합계', sum(v.was), sum(n)) + ['고객 부담', '정부융자', '판매금융', '보조금'].map(function (k, j) { return v.was.m[j] || (n && n.m[j]) ? two(k, won(v.was.m[j]) + '원', n ? won(n.m[j]) + '원' : '?') : ''; }).join('') +
+          [['loan', '융자 들어옴'], ['yfin', '판매금융 들어옴'], ['subsidy', '보조금 들어옴']].map(function (k, j) { var g = function (q) { return !q ? '?' : q.f[k[0]] ? won(q.f[k[0]][1]) + '원' : '안 들어옴'; }; return v.was.m[j + 1] || (n && n.m[j + 1]) ? two(k[1], g(v.was), g(n)) : ''; }).join('');
+      }
+      return h + '<div class="note">' + w + '</div>' + t + (o.err ? '<div class="note" style="color:#b91c1c;font-weight:700">' + esc(o.err) + '</div>' : '') + (o.err ? '' : B.map(function (b) { return '<button class="b p" data-bhfix="' + b[0] + '"' + off + '>' + (o.busy ? '처리하는 중...' : b[1]) + '</button>'; }).join('')) + '<button class="b" data-bhx="1"' + (o.busy ? ' disabled' : '') + '>닫기</button></div>';
+    }).join('');
   }
   function vBank() {
     var r = S.bk; if (!r || !r.ok) return '';
@@ -766,7 +810,7 @@
       var head = '<div class="row"><span class="t" style="font-size:18px">' + won(x.amt) + '원</span><span class="s">' + esc(String(x.when).slice(5, 16)) + '</span></div>' +
         '<div class="m"><b>' + esc(x.name || '(이름 없음)') + '</b> · ' + esc(x.acct) + ' 통장</div>';
       if (x.state === '모름') return '<div class="card">' + '<div class="note">문자 모양을 못 읽었어요</div><div class="s">' + esc(x.raw) + '</div><button class="b" data-bkno="' + i + '">무시</button></div>';
-      var c = (S.bkF && S.bkF.i === i) ? S.bkF.cands : (x.cands || []);
+      var c = (S.bkF && S.bkF.k === bkId(x)) ? S.bkF.cands : (x.cands || []);
       return '<div class="card">' + head +
         (c.length ? c.map(function (y, j) { return '<button class="b" style="justify-content:flex-start;text-align:left;padding:8px 12px;min-height:52px" data-bkok="' + i + '|' + j + '">✔ ' + esc(y.label) + '</button>'; }).join('') : '<div class="s">미수 후보가 없어요. 아래에서 손님 이름으로 찾아 주세요.</div>') +
         '<div class="row"><input class="in" id="bkq' + i + '" placeholder="다른 이름으로 찾기" style="min-height:44px;font-size:15px"><button class="b" data-bkfind="' + i + '" style="min-width:64px">찾기</button></div>' +
@@ -866,15 +910,16 @@
         '<div class="s">' + esc(x.ua) + ' · ' + esc(String(x.at).slice(5, 16)) + ' 로그인</div></div>';
     }).join('');
   }
-  function bankCand(i, j) { var x = S.bk.items[i]; var c = (S.bkF && S.bkF.i === i) ? S.bkF.cands : x.cands; return { x: x, c: c[j] }; }
+  function bankCand(L, i, j) { var x = L.items[i]; var c = (S.bkF && S.bkF.k === bkId(x)) ? S.bkF.cands : x.cands; return { x: x, c: c[j] }; }
   function vAppr() {
     var r = S.ap;
     if (r && r.needPin) return '<div class="card"><div class="t">🔒 승인 비밀번호</div><p class="s" style="margin:0">돈 · 확정이 바뀌는 일이라 한 번 더 확인해요. 이 폰에서 30일 유지돼요.</p>' +
       '<input class="in" id="apPin" type="password" inputmode="numeric" autocomplete="off" placeholder="승인 비밀번호"><button class="big" id="apGo">열기</button><div class="er" id="apEr"></div></div>';
     if (!r) return '<div class="empty">불러오는 중...</div>';
     if (!r.ok) return '<div class="empty">' + esc(r.error || '못 불러왔어요.') + '</div>';
-    var h = vPay() + vBank();
-    if (!r.wait.length) h += '<div class="empty">승인 기다리는 일이 없어요. 👍</div>';
+    var hd = S.bk && S.bk.ok ? S.bk.hold || [] : [], bh = vBank(); if (S.bkErr) bh = bh.replace(/data-bk(ok|find|no)=/g, 'disabled $&');
+    var h = (S.bkErr ? '<div class="card" style="border-color:#b91c1c"><b>통장 입금 목록을 읽지 못했어요.</b><div class="s">' + (S.bk ? '아래는 앞에 읽은 목록이라 단추를 막아 두었어요. ' : '저장 확인이 필요한 입금이 있는지 아직 몰라요. ') + '신호를 확인하고 다시 읽어 주세요.</div><button class="b p" data-bhre="1">다시 읽기</button></div>' : '') + vHold(hd) + vPay() + bh;
+    if (!r.wait.length) h += '<div class="empty">' + (hd.length || S.bkErr ? '그 밖의 승인 대기는 없어요.' : '승인 기다리는 일이 없어요. 👍') + '</div>';
     else h += '<h2>승인 기다림 (' + r.wait.length + ')</h2>' + r.wait.map(function (x) {
       var pc = x.name === 'settle_apply';
       return '<div class="card"><div class="row"><span class="t" style="font-size:16px">' + esc(x.label) + '</span><span class="s">' + esc(x.id) + '</span></div>' +
@@ -1114,35 +1159,63 @@
     };
     Array.prototype.forEach.call(m.querySelectorAll('[data-apok]'), function (b) { b.onclick = function () { apDo(b.getAttribute('data-apok'), true); }; });
     Array.prototype.forEach.call(m.querySelectorAll('[data-apno]'), function (b) { b.onclick = function () { apDo(b.getAttribute('data-apno'), false); }; });
+    var L = S.bk || { items: [], hold: [] };   // 이 화면에 그려진 목록 — 누르는 사이 새 목록이 와도 그려진 줄로
     Array.prototype.forEach.call(m.querySelectorAll('[data-bkok]'), function (b) {
       b.onclick = function () {
-        var v = b.getAttribute('data-bkok').split('|'), o = bankCand(Number(v[0]), Number(v[1]));
+        var v = b.getAttribute('data-bkok').split('|'), o = bankCand(L, Number(v[0]), Number(v[1])), sess = ls('ayt_ap');
         var amt = o.x.amt;
         if (o.c.max && amt > o.c.max) {
-          var p = prompt('입금 ' + won(amt) + '원이 이 손님 남은 돈 ' + won(o.c.max) + '원보다 많아요.\n이 손님에게 넣을 금액을 확인해 주세요 (나머지는 그대로 남아요).', o.c.max);
+          var p = prompt('입금 ' + won(amt) + '원이 이 손님 남은 돈 ' + won(o.c.max) + '원보다 많아요.\n이 손님에게 넣을 금액을 확인해 주세요. 나머지는 앱에 남지 않으니 꼭 따로 적어 두세요.', o.c.max);
           if (p === null) return; amt = Number(String(p).replace(/[^0-9]/g, '')) || 0; if (!amt) return;
         } else if (!confirm(won(amt) + '원 → ' + o.c.label + '\n입금 처리할까요?')) return;
         b.disabled = true; toast('처리하는 중...');
         post({ a: 'appr_bank_apply', sess: ls('ayt_ap'), rn: o.x.rn, bk: o.x.key, c: o.c, amt: amt, thanks: S.bkThanks !== false }).then(function (r) {
-          toast(r.ok ? '입금 처리했어요. ' + (r.msg || '') + (r.sms ? ' · 감사 문자: ' + r.sms : '') : ('실패: ' + (r.error || ''))); S.bkF = null; loadBank();
+          if (bkStop(r, sess)) return;
+          if (r.net || r.unsure) { toast('결과를 확인해 주세요'); alert('입금 결과를 받지 못했어요.\n같은 돈을 다시 넣지 말고, 맨 위 「저장 확인 필요」의 [결과 확인]으로 확인해 주세요.\n거기에 없으면 이 화면을 다시 열어 통장 입금과 최근 입금 처리를 확인해 주세요.'); }
+          else toast(r.ok ? '입금 처리했어요. ' + (r.msg || '') + (r.sms ? ' · 감사 문자: ' + r.sms : '') : ('저장 안 됨: ' + (r.error || '')));
+          S.bkF = null; loadBank();
         });
       };
     });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-bhck]'), function (b) {
+      b.onclick = function () {
+        var x = L.hold[Number(b.getAttribute('data-bhck'))], sess = ls('ayt_ap'), o; if (S.bkH && S.bkH.busy) return; o = S.bkH = { k: bkId(x), busy: true }; draw();
+        post({ a: 'appr_bank_check', sess: ls('ayt_ap'), rn: x.rn, bk: x.key }).then(function (r) {
+          if (bkStop(r, sess) || S.bkH !== o) return; o.busy = false;
+          if (r.ok && !r.done && (!r.view || r.view.rn !== x.rn || (x.id && r.view.id !== x.id))) r = { ok: false, error: '그사이 목록이 바뀌었어요. 다시 확인해 주세요.' };
+          if (!r.ok || r.done) { S.bkH = null; toast(r.ok ? r.msg : (r.error || '확인하지 못했어요.') + ' 돈을 다시 넣지 말고 [결과 확인]을 다시 눌러 주세요.'); draw(); loadBank(); return; }
+          o.v = r.view; draw();
+        });
+      };
+    });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-bhfix]'), function (b) {
+      b.onclick = function () {
+        var how = b.getAttribute('data-bhfix'), o = S.bkH, sess = ls('ayt_ap'); if (!o || o.busy || !o.v) return; o.busy = true; draw();
+        post({ a: 'appr_bank_fix', sess: ls('ayt_ap'), rn: o.v.rn, bk: o.v.key, id: o.v.id, how: how }).then(function (r) {
+          if (bkStop(r, sess) || S.bkH !== o) return; o.busy = false;
+          if (r.ok) { S.bkH = null; toast(r.msg || '정리했어요.'); loadBank(); return; }
+          o.err = (r.net ? '결과를 받지 못했어요.' : (r.error || '정리하지 못했어요.')) + ' 돈을 다시 넣지 말고, 닫은 뒤 [결과 확인]을 다시 눌러 주세요.'; toast(o.err); draw(); loadBank();
+        });
+      };
+    });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-bhx]'), function (b) { b.onclick = function () { S.bkH = null; draw(); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-bhre]'), function (b) { b.onclick = function () { b.disabled = true; loadBank(); }; });
     Array.prototype.forEach.call(m.querySelectorAll('[data-bkfind]'), function (b) {
       b.onclick = function () {
-        var i = Number(b.getAttribute('data-bkfind')), x = S.bk.items[i], q = $('bkq' + i).value.trim();
+        var i = Number(b.getAttribute('data-bkfind')), x = L.items[i], sess = ls('ayt_ap'), q = $('bkq' + i).value.trim();
         post({ a: 'appr_bank_find', sess: ls('ayt_ap'), rn: x.rn, bk: x.key, q: q }).then(function (r) {
+          if (bkStop(r, sess)) return; if (!S.bk || !S.bk.items.some(function (y) { return bkId(y) === bkId(x); })) return;   // 그사이 없어진 줄
           if (!r.ok) { toast(r.error || '못 찾았어요.'); return; }
           if (!r.cands.length) { toast('「' + q + '」 미수가 없어요.'); return; }
-          S.bkF = { i: i, cands: r.cands }; draw();
+          S.bkF = { k: bkId(x), cands: r.cands }; draw();
         });
       };
     });
     Array.prototype.forEach.call(m.querySelectorAll('[data-bkno]'), function (b) {
       b.onclick = function () {
-        var x = S.bk.items[Number(b.getAttribute('data-bkno'))];
+        var x = L.items[Number(b.getAttribute('data-bkno'))], sess = ls('ayt_ap');
         var why = prompt('왜 무시할까요? (예: 개인 돈, 이미 처리함)', '미수 아님'); if (why === null) return;
-        post({ a: 'appr_bank_ignore', sess: ls('ayt_ap'), rn: x.rn, bk: x.key, why: why }).then(function (r) { toast(r.ok ? '무시했어요.' : (r.error || '')); loadBank(); });
+        post({ a: 'appr_bank_ignore', sess: ls('ayt_ap'), rn: x.rn, bk: x.key, why: why }).then(function (r) { if (bkStop(r, sess)) return; toast(r.ok ? '무시했어요.' : (r.error || '')); loadBank(); });
       };
     });
     opBind(m);
