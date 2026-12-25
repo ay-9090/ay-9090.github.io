@@ -42,7 +42,7 @@
   }
   function never() { return new Promise(function () {}); }
   /* 로그인이 끝나거나 바뀌면 화면에 들고 있던 손님 자료를 버림 (2026-12-24) */
-  function wipe() { dsShut(); apWipe(); S.gen++; S.k = ''; S.busy = false; ['home', 'sch', 'schMc', 'rp', 'rpMc', 'rpCuL', 'cr', 'cd', 'ch', 'sales', 'sAll', 'ap', 'bk', 'op', 'phc', 'phcRk', 'dev'].forEach(function (x) { S[x] = null; }); S.cq = ''; S.sWho = ''; S.open = {}; S.apN = 0; $('main').innerHTML = ''; }
+  function wipe() { dsShut(); apWipe(); S.gen++; S.k = ''; S.busy = false; ['home', 'sch', 'schMc', 'rp', 'rpMc', 'rpCuL', 'cr', 'cd', 'ch', 'sales', 'sAll', 'ap', 'bk', 'op', 'phc', 'phcRk', 'dev', 'sh', 'shOpen'].forEach(function (x) { S[x] = null; }); S.cq = ''; S.sWho = ''; S.open = {}; S.apN = 0; $('main').innerHTML = ''; }
   function reLogin() { wipe(); if (ls('ayt_key')) start(); else showLogin(); }
   function logout() { wipe(); ls('ayt_ap', null); ls('ayt_role', null); ls('ayt_key', null); ls('ayt_at', null); ls('ayt_name', null); showLogin(); }
   function standalone() { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; }
@@ -934,13 +934,13 @@
       S.ap = r; if (r.ok) { S.apN = (r.wait || []).length + bankN(); drawNav(); }
       if (S.tab === 'appr') draw();
     });
-    loadBank();
+    loadBank(); loadShip();
   }
   /* 통장 입금 (BankIn.gs) — 농협 입금 문자 → 미수 후보 → [입금 처리] */
   function bkId(x) { return [x.rn, x.key, x.id || ''].join('|'); }   // 통장 줄 · 회차 · 작업 — 목록 순서가 바뀌어도 다른 카드에 안 붙게
   function bkWipe() { S.bkSeq = (S.bkSeq || 0) + 1; S.bk = S.bkF = S.bkH = null; S.bkErr = false; }
   /* 승인함에 들고 있던 손님 자료를 모두 버림 */
-  function apWipe() { bkWipe(); S.apSeq = (S.apSeq || 0) + 1; S.ap = S.op = S.opP = S.dev = null; S.opQ = ''; }
+  function apWipe() { bkWipe(); S.shSeq = (S.shSeq || 0) + 1; S.sh = S.shOpen = null; S.shBusy = false; S.apSeq = (S.apSeq || 0) + 1; S.ap = S.op = S.opP = S.dev = null; S.opQ = ''; }
   /* 승인 비밀번호가 끝났거나 그사이 로그인이 바뀐 답이면 true — 뒤를 멈춤 */
   function bkStop(r, sess) {
     if (sess !== ls('ayt_ap')) return true; if (!r.needPin) return false;
@@ -958,6 +958,34 @@
       }
       if (S.tab === 'appr') draw();
     });
+  }
+  /* 📦 출고 대기 (ShipNotice.gs, 2026-12-26) — 경리부 서류가 다 끝난 계약. 보기만 하고 판매확정은 통합앱에서. 대표님 폰에서만 보임. 폰에 저장하지 않음 */
+  function loadShip() {
+    if (!ls('ayt_ap')) return; var n = S.shSeq = (S.shSeq || 0) + 1, sess = ls('ayt_ap'); S.shBusy = true;
+    post({ a: 'appr_ship', sess: sess }).then(function (r) {
+      if (n !== S.shSeq || bkStop(r, sess)) return;
+      S.shBusy = false; S.sh = r; if (S.tab === 'appr') draw();   // 못 읽었으면 앞 목록도 지움 — 옛 목록을 보고 출고하지 않게
+    });
+  }
+  function shDay(v) { var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(v || ''); return !v ? '인도일 안 적음' : !m ? '인도 ' + esc(v) : '인도 ' + Number(m[2]) + '월 ' + Number(m[3]) + '일' + (v < today() ? ' <b style="color:#b45309">· 지났어요</b>' : ''); }
+  function vShip() {
+    var r = S.sh, box = function (t, c) { return '<div class="card" style="border-color:' + (c || '#d5d8dd') + '">' + t + '</div>'; }, re = '<button class="b" data-shre="1" style="min-height:44px"' + (S.shBusy ? ' disabled' : '') + '>' + (S.shBusy ? '읽는 중...' : '다시 읽기') + '</button>';
+    if (!r) return S.shBusy ? '<h2>📦 출고 대기</h2><div class="empty">불러오는 중...</div>' : ''; if (r.ok && !r.mine) return ''; if (!r.ok && r.error === '알 수 없는 요청') return '';
+    if (!r.ok) return '<h2>📦 출고 대기</h2>' + box('<b>목록을 확인하지 못했어요.</b><div class="s">다시 읽기 전에는 출고 준비가 끝났는지 알 수 없어요.</div>' + re, '#b91c1c');
+    var n = r.ready.reduce(function (a, x) { return a + x.left; }, 0), ln = function (k, v, c) { return '<div class="row"><span class="s">' + k + '</span><b' + (c ? ' style="color:' + c + '"' : '') + '>' + v + '</b></div>'; };
+    var card = function (x, hold) {
+      var o = S.shOpen === x.id, due = x.items.reduce(function (a, i) { return a + Math.max(i.due, 0); }, 0);
+      return '<div class="card" style="border-left:5px solid ' + (hold ? '#dc2626' : '#16a34a') + '"><div class="row"><span class="tag" style="background:' + (hold ? '#fee2e2;color:#b91c1c">출고 보류' : '#dcfce7;color:#166534">서류 완료') + '</span><span class="s">' + shDay(x.deliver) + '</span></div>' +
+        '<div class="row"><span class="t" style="font-size:18px">' + esc(x.name) + ' 님</span><b>남은 ' + x.left + '대</b></div>' + (hold ? '<div class="note" style="color:#b91c1c;font-weight:700">' + esc(x.why) + '</div>' : '') +
+        x.items.map(function (i) { return '<div class="m"><b>' + esc(i.m) + '</b> · ' + (i.s ? '제조번호 ' + esc(i.s) : i.used ? '중고' : '<span style="color:#b45309">제조번호 확인 필요</span>') + (hold && i.bad ? '<div class="s">' + esc(i.bad) + '</div>' : '') +
+          (o ? ln('고객님 부담', won(i.self) + '원') + ln('받은 고객 입금', won(i.paid) + '원') + (i.due < 0 ? ln('더 받은 돈', won(-i.due) + '원', '#b45309') : ln('남은 고객 부담', won(i.due) + '원', i.due ? '#b45309' : '#166534')) : '') + '</div>'; }).join('') +
+        (!hold && !o ? ln(due ? '수금 확인 필요' : '고객 부담', due ? '남은 돈 ' + won(due) + '원' : '다 받음', due ? '#b45309' : '#166534') : '') +
+        (o ? '<div class="s">계약 ' + esc(x.id) + '</div><div class="s">' + x.docs.map(function (d) { return esc(d.label) + (d.done ? ' ✓' : ' <b style="color:#b91c1c">확인 전</b>'); }).join(' · ') + '</div>' : '') +
+        '<button class="b" data-sho="' + esc(x.id) + '" aria-expanded="' + o + '" style="min-height:44px">' + (o ? '접기' : '자세히') + '</button></div>';
+    };
+    return '<h2>📦 출고 대기' + (r.ready.length ? ' ' + r.ready.length + '건 · ' + n + '대' : '') + '</h2>' + (r.ready.length ? '<p class="s" style="margin:0">서류 확인이 끝난 계약이에요. 출고 전에 기계와 대금을 확인하세요.</p>' + r.ready.map(function (x) { return card(x); }).join('') : '<div class="empty">출고 대기 중인 계약이 없어요.</div>') +
+      (r.hold.length ? '<h2>출고 보류 ' + r.hold.length + '건</h2>' + r.hold.map(function (x) { return card(x, true); }).join('') : '') +
+      box('<div class="row"><span class="s">' + esc(String(r.at).slice(5, 16)) + '에 읽음</span>' + re + '</div><div class="row"><span class="m">출고 알림 <b style="color:' + (r.on ? '#166534' : '#5b616b') + '">' + (r.on ? '켜짐' : '꺼짐') + '</b></span><button class="b' + (r.on ? '' : ' p') + '" data-shon="' + (r.on ? 0 : 1) + '" style="min-height:44px">' + (r.on ? '끄기' : '알림 켜기') + '</button></div>' + (r.on ? '' : '<div class="s">켜면 서류가 다 끝났을 때 이 폰으로 한 번 알려 드려요. 시험 알림이 바로 한 통 와요.</div>'));
   }
   function bankN() { return S.bk && S.bk.ok ? S.bk.items.length + (S.bk.hold || []).length : 0; }
   /* 저장하다 멈췄거나 나중에 지운 통장 입금 (서버 BankHold.gs) — 경리부 화면 「저장 확인 필요」 와 같은 글 · 같은 단추 */
@@ -1097,7 +1125,7 @@
     if (!r) return '<div class="empty">불러오는 중...</div>';
     if (!r.ok) return '<div class="empty">' + esc(r.error || '못 불러왔어요.') + '</div>';
     var hd = S.bk && S.bk.ok ? S.bk.hold || [] : [], bh = vBank(); if (S.bkErr) bh = bh.replace(/data-bk(ok|find|no)=/g, 'disabled $&');
-    var h = (S.bkErr ? '<div class="card" style="border-color:#b91c1c"><b>통장 입금 목록을 읽지 못했어요.</b><div class="s">' + (S.bk ? '아래는 앞에 읽은 목록이라 단추를 막아 두었어요. ' : '저장 확인이 필요한 입금이 있는지 아직 몰라요. ') + '신호를 확인하고 다시 읽어 주세요.</div><button class="b p" data-bhre="1">다시 읽기</button></div>' : '') + vHold(hd) + vPay() + bh;
+    var h = (S.bkErr ? '<div class="card" style="border-color:#b91c1c"><b>통장 입금 목록을 읽지 못했어요.</b><div class="s">' + (S.bk ? '아래는 앞에 읽은 목록이라 단추를 막아 두었어요. ' : '저장 확인이 필요한 입금이 있는지 아직 몰라요. ') + '신호를 확인하고 다시 읽어 주세요.</div><button class="b p" data-bhre="1">다시 읽기</button></div>' : '') + vHold(hd) + vShip() + vPay() + bh;
     if (!r.wait.length) h += '<div class="empty">' + (hd.length || S.bkErr ? '그 밖의 승인 대기는 없어요.' : '승인 기다리는 일이 없어요. 👍') + '</div>';
     else h += '<h2>승인 기다림 (' + r.wait.length + ')</h2>' + r.wait.map(function (x) {
       var pc = x.name === 'settle_apply';
@@ -1252,7 +1280,7 @@
       var n = (p && p.notification) || {};
       toast((n.title || '알림') + ' — ' + (n.body || ''));
       try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) {}
-      loadHome();
+      loadHome(); if (S.tab === 'appr') loadAppr();
     });
     return MSG;
   }
@@ -1338,6 +1366,12 @@
     };
     Array.prototype.forEach.call(m.querySelectorAll('[data-apok]'), function (b) { b.onclick = function () { apDo(b.getAttribute('data-apok'), true); }; });
     Array.prototype.forEach.call(m.querySelectorAll('[data-apno]'), function (b) { b.onclick = function () { apDo(b.getAttribute('data-apno'), false); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-shre]'), function (b) { b.onclick = function () { loadShip(); draw(); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-sho]'), function (b) { b.onclick = function () { var id = b.getAttribute('data-sho'); S.shOpen = S.shOpen === id ? null : id; draw(); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-shon]'), function (b) { b.onclick = function () {
+      var on = b.getAttribute('data-shon') === '1', sess = ls('ayt_ap'); if (!on && !confirm('출고 알림을 끌까요? 목록은 그대로 보여요.')) return; b.disabled = true; b.textContent = on ? '켜는 중...' : '끄는 중...';
+      post({ a: 'appr_ship_set', sess: sess, on: on }).then(function (r) { if (bkStop(r, sess)) return; toast(r.ok ? r.msg : (r.error || '바꾸지 못했어요.')); loadShip(); });
+    }; });
     var L = S.bk || { items: [], hold: [] };   // 이 화면에 그려진 목록 — 누르는 사이 새 목록이 와도 그려진 줄로
     Array.prototype.forEach.call(m.querySelectorAll('[data-bkok]'), function (b) {
       b.onclick = function () {
