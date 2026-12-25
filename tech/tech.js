@@ -607,7 +607,7 @@
   function dsGo(d) {
     if (d.busy) return; d.busy = d.sending = true; Array.prototype.forEach.call($('dsW').querySelectorAll('button'), function (b) { b.disabled = true; }); $('dsGo').textContent = '보내는 중...';
     var p = d.p, id = d.uid; p.smsUid = id;
-    post({ a: 'ds_send', rk: p.key, acct: d.v.acct, h: d.v.h, uid: id }).then(function (r) {
+    post({ a: 'ds_send', rk: p.key, acct: d.v.acct, h: d.v.h, t: d.v.t, uid: id }).then(function (r) {
       if (!r.net) return r;   // 답이 끊김 → 보내지 말고 결과만 물음
       return new Promise(function (y) { setTimeout(y, 6000); }).then(function () { return post({ a: 'ds_stat', rk: p.key, uid: id }); }).then(function (q) { return q.net || q.none || q.why || !q.st ? { ok: false, st: 'ask' } : q; });
     }).then(function (r) {
