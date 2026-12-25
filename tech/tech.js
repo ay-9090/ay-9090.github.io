@@ -595,14 +595,14 @@
   }
   function dsDraw(d) {
     var v = d.v; d.uid = 't' + uid(); d.busy = false; d.sending = false;
-    dsPut(d, (d.moved ? '<div class="note" role="status"><b>저장된 내용이 바뀌었어요.</b> 새 내용을 확인하고 보내 주세요.</div>' : '') +
+    dsPut(d, (v.off ? '<div class="note" role="status">' + esc(v.off) + '</div>' : '') + (d.moved ? '<div class="note" role="status"><b>저장된 내용이 바뀌었어요.</b> 새 내용을 확인하고 보내 주세요.</div>' : '') +
       '<div class="rc"><div class="rr"><span>받는 분</span><b>' + esc(v.name) + '</b></div><div class="rr"><span>전화번호</span><b style="font-size:19px">' + esc(v.tel) + '</b></div><div class="rr sm"><span>보내는 회사 번호</span><b>' + esc(v.from) + '</b></div><div class="rr sm"><span>' + esc([v.mc, v.day.slice(5).replace('-', '/') + ' 수리'].filter(Boolean).join(' · ')) + '</span></div></div>' +
       '<div class="rc">' + v.money.map(function (m, i) { return '<div class="rr' + (i && i === v.money.length - 1 ? ' tot' : '') + '"><span>' + esc(m[0]) + '</span><b>' + esc(m[1]) + '</b></div>'; }).join('') + (v.unk ? '<div class="s">지난 거래 중 확인할 것이 있어요. 경리부가 따로 확인해요.</div>' : '') + '</div>' +
       (v.accts.length ? '<div class="fd"><label>입금계좌</label>' + v.accts.map(function (a) { return '<button type="button" class="dsa' + (a.id === v.acct ? ' on' : '') + '" aria-pressed="' + (a.id === v.acct) + '" data-dsa="' + esc(a.id) + '"><b>' + esc(a.name) + '</b>' + esc(a.t) + '</button>'; }).join('') + '</div>' : '') +
       '<div class="fd"><label>손님이 받는 글</label><div class="dst">' + esc(v.text) + '</div></div><div class="er" id="dsE" role="status"></div>',
-      dsFoot('<button type="button" class="fb nx" id="dsGo">회사 번호로 보내기</button>'));
+      dsFoot(v.off ? '' : '<button type="button" class="fb nx" id="dsGo">회사 번호로 보내기</button>'));
     Array.prototype.forEach.call($('dsW').querySelectorAll('[data-dsa]'), function (b) { b.onclick = function () { if (d.busy || b.getAttribute('data-dsa') === v.acct) return; d.moved = false; dsLoad(d, b.getAttribute('data-dsa')); }; });
-    $('dsGo').onclick = function () { dsGo(d); };
+    if ($('dsGo')) $('dsGo').onclick = function () { dsGo(d); };
   }
   function dsGo(d) {
     if (d.busy) return; d.busy = d.sending = true; Array.prototype.forEach.call($('dsW').querySelectorAll('button'), function (b) { b.disabled = true; }); $('dsGo').textContent = '보내는 중...';
