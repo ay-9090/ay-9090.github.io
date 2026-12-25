@@ -42,7 +42,7 @@
   }
   function never() { return new Promise(function () {}); }
   /* 로그인이 끝나거나 바뀌면 화면에 들고 있던 손님 자료를 버림 (2026-12-24) */
-  function wipe() { apWipe(); S.gen++; S.k = ''; S.busy = false; ['home', 'sch', 'schMc', 'rp', 'rpMc', 'rpCuL', 'cr', 'cd', 'ch', 'sales', 'sAll', 'ap', 'bk', 'op', 'phc', 'phcRk', 'dev'].forEach(function (x) { S[x] = null; }); S.cq = ''; S.sWho = ''; S.open = {}; S.apN = 0; $('main').innerHTML = ''; }
+  function wipe() { dsShut(); apWipe(); S.gen++; S.k = ''; S.busy = false; ['home', 'sch', 'schMc', 'rp', 'rpMc', 'rpCuL', 'cr', 'cd', 'ch', 'sales', 'sAll', 'ap', 'bk', 'op', 'phc', 'phcRk', 'dev'].forEach(function (x) { S[x] = null; }); S.cq = ''; S.sWho = ''; S.open = {}; S.apN = 0; $('main').innerHTML = ''; }
   function reLogin() { wipe(); if (ls('ayt_key')) start(); else showLogin(); }
   function logout() { wipe(); ls('ayt_ap', null); ls('ayt_role', null); ls('ayt_key', null); ls('ayt_at', null); ls('ayt_name', null); showLogin(); }
   function standalone() { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; }
@@ -88,6 +88,7 @@
     Array.prototype.forEach.call(n.querySelectorAll('button'), function (b) { b.onclick = function () { go(b.getAttribute('data-t')); }; });
   }
   function go(t) {
+    dsShut();
     S.tab = t; var d = TABS.concat([MORE, APPR, SOLVE]).filter(function (x) { return x.id === t; })[0];
     if (t === 'sales' && !admin()) d = { title: '내 매출' };
     $('hdT').textContent = d.title; drawNav(); window.scrollTo(0, 0); draw();
@@ -358,15 +359,16 @@
       h += '<label class="row" style="justify-content:flex-start;gap:8px;font-size:15px"><input type="checkbox" id="rpSolve"' + (p.solve ? ' checked' : '') + ' style="width:22px;height:22px"> 📒 해결 기록에도 남기기 <span class="s">(다른 기사님 · 블로그 자료, 손님 이름 · 금액은 안 들어가요)</span></label>';
     } else {
       var d = p.done || {};
-      h += '<p class="ew">STEP 4 · 완료</p><h1 class="h1">' + (d.wait ? '저장했어요<br>경리부 확인을 기다려요' : '수리 완료로<br>저장했어요') + '</h1>' +
+      h += '<p class="ew">STEP 4 · 완료</p><h1 class="h1">' + (d.wait ? '저장했어요<br>경리부 확인을 기다려요' : '수리 완료로<br>저장했어요') + '</h1>' + dsLine(p) +
         '<div class="rcp"><div class="row"><b style="color:#b91c1c;letter-spacing:1px">YANMAR</b><b>' + (rpTrip() ? '출장 ' : '') + '수리 확인서</b></div>' + rpReview(p) +
         '<div class="s" style="text-align:center">외상 시 연이자 8% 부과 · 수리 후 20시간 이내 동일증상 무상공임</div><div class="ac"><span>입금계좌</span><b>' + ACCOUNT + '</b></div>' +
         (p.sign ? '<div class="rr"><span>고객 서명</span><img src="' + p.sign + '" alt="서명" style="height:60px"></div>' : '') + '<div class="s">담당기사 : ' + esc(p.engineers.join(', ')) + '</div></div>' +
         (d.ph ? '<div class="note">📷 ' + esc(d.ph) + '</div>' : '') + (d.warn ? '<div class="note">' + esc(d.warn) + '</div>' : '') +
-        '<p class="s" style="text-align:center">고객 완료 문자는 경리부가 확인(사내 반영)한 뒤 보내요.</p>';
+        '';
     }
     var last = p.step === 3, done = p.step === 4;
-    h += '<div class="ft">' + (done ? '<button type="button" class="fb nx" id="rpHome" style="grid-column:1/-1">🏠 홈으로</button>' :
+    if (done && dsCan(p)) h += '<div style="height:64px"></div>';   // 단추 두 줄에 확인서 끝이 안 가리게
+    h += '<div class="ft">' + (done ? (dsCan(p) ? '<button type="button" class="fb nx" id="dsOpen" style="grid-row:1">' + (dsAsk(p) ? '결과 확인' : p.sms && p.sms.st === 'fail' ? '다시 문자 보기' : '완료 문자 보내기') + '</button>' : '') + '<button type="button" class="fb" id="rpHome" style="grid-row:2">홈으로</button>' :
       '<button type="button" class="fb bk" id="rpPrev">← ' + (p.step === 1 ? '홈' : '이전') + '</button>' +
       (p.mode === 'card' ? '<button type="button" class="fb sv" id="rpSave">💾 임시저장</button>' : '') +
       '<button type="button" class="fb ' + (last ? 'ok' : 'nx') + '" id="' + (last ? 'rpDone' : 'rpNext') + '">' + (last ? (rpTrip() ? '서명 완료 · 저장' : '완료 · 저장') : '다음 →') + '</button>') + '</div>';
@@ -522,6 +524,7 @@
     // 아래 버튼
     var pv = $('rpPrev'); if (pv) pv.onclick = function () { if (p.step === 1) { rpKeep(); go('mine'); return; } p.step--; S.rpSi = -1; S.rpPaste = ''; rpKeep(); window.scrollTo(0, 0); draw(); };
     var bk = $('rpBack'); if (bk) bk.onclick = function () { go('mine'); };
+    var dso = $('dsOpen'); if (dso) dso.onclick = function () { if (dsAsk(p)) dsCheck(p, dso); else dsShow(p); };
     var hm = $('rpHome'); if (hm) hm.onclick = function () { S.rp = null; go('mine'); };
     var nt = $('rpNext'); if (nt) nt.onclick = function () { if (!rpCheck(p.step)) return; p.step++; S.rpSi = -1; S.rpPaste = ''; rpKeep(); window.scrollTo(0, 0); draw(); };
     var sg = $('rpStartGo'); if (sg) sg.onclick = function () {
@@ -546,13 +549,82 @@
       post(b).then(function (r) {
         if (!r.ok) { dn.disabled = false; dn.textContent = rpTrip() ? '서명 완료 · 저장' : '완료 · 저장'; rpKeep(); toast('저장 실패: ' + (r.error || '') + ' — 입력한 건 이 폰에 남아 있어요. 다시 눌러 주세요.'); return; }
         rpForget();
-        p.done = { wait: r.finalized === false, warn: r.stockWarn || '' }; p.step = 4;
+        p.done = { wait: r.finalized === false, warn: r.stockWarn || '' }; p.step = 4; p.key = r.key || p.rk || ''; p.sms = null;
         var ph = (p.photos || []).slice(), rk = r.key || p.rk;
         if (ph.length && rk) { p.done.ph = '사진 ' + ph.length + '장 올리는 중...'; rpUpPhotos(rk, ph, function (fail) { p.done.ph = fail ? fail + '장 실패 — 「내 일」 카드 📷에서 다시 올려 주세요.' : '사진 ' + ph.length + '장 올렸어요.'; p.photos = []; if (S.tab === 'rep') draw(); loadHome(); }); }
         else loadHome();
         window.scrollTo(0, 0); draw();
       });
     };
+  }
+
+  /* ───── 📨 수리 완료 문자 (서버 DoneSms.gs, 2026-12-25 · 화면은 챗지피티 확정 PR #319 Q365) ─────
+     받는 번호 · 금액 · 글은 서버가 저장된 수리에서 만듦. 여기서는 이름표 · 고른 계좌 · 본 내용의 지문 · 시도번호만 보냄.
+     답이 끊기면 «모름» — 다시 보내지 않고 같은 시도번호로 결과만 물음 */
+  function dsCan(p) { return !!p.key && !(p.done || {}).wait && p.type !== '중고' && !(p.sms && ['sent', 'old', 'stop'].indexOf(p.sms.st) >= 0); }
+  function dsAsk(p) { return !!p.sms && (p.sms.st === 'ask' || p.sms.st === 'ing'); }
+  function dsLine(p) {
+    var m = p.sms || {}, box = function (t, c) { return '<div class="note" role="status" id="dsSay"' + (c ? ' style="' + c + '"' : '') + '>' + esc(t) + '</div>'; };
+    if (p.type === '중고') return '';
+    if ((p.done || {}).wait) return box('경리부에서 수리비를 확인한 뒤 문자를 보내요.');
+    if (m.st === 'sent') return box('회사 번호로 보냈어요 · ' + String(m.at || '').slice(5, 16).replace('-', '/') + (m.by && S.home && m.by !== S.home.name ? ' · ' + m.by : '') + (m.warn ? ' · ' + m.warn : ''), 'background:#ecfdf5;border-color:#a7f3d0;font-weight:700');
+    if (dsAsk(p)) return box('문자가 나갔는지 확인하지 못했어요. 다시 보내지 말고 경리부에 알려 주세요. 수리 저장은 끝났어요.');
+    if (m.st) return box(m.error || '문자가 보내지지 않았어요. 다시 확인해 주세요.');
+    return p.key ? '<p class="s" style="text-align:center">손님께 완료 문자를 아직 안 보냈어요.</p>' : box('완료 문자는 경리부에서 보내요.');
+  }
+  function dsSet(p, r) {   // 결과를 이 수리에만 적음 (다른 수리 화면은 안 바뀜)
+    p.sms = r.ok ? { st: 'sent', at: r.at, by: r.by, warn: r.warn } : { st: r.st || 'stop', at: r.at, by: r.by, error: r.error };
+    if (S.tab === 'rep' && S.rp === p) draw();
+  }
+  var DS = null;   // 열린 문자 창 { p, v, uid, busy }
+  function dsShut() { DS = null; var e = $('dsW'); if (e) e.remove(); document.body.style.overflow = ''; }
+  function dsShow(p) {
+    dsShut(); var d = DS = { p: p, v: null, uid: '', busy: true, moved: false }, w = document.createElement('div');
+    w.id = 'dsW'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true'); w.setAttribute('aria-labelledby', 'dsH'); document.body.appendChild(w); document.body.style.overflow = 'hidden'; dsLoad(d, '');
+  }
+  function dsFoot(go) { return '<div class="dsf">' + (go || '') + '<button type="button" class="fb" id="dsX">닫기</button></div>'; }
+  function dsPut(d, body, foot) { var w = $('dsW'); if (DS !== d || !w) return; w.innerHTML = '<div class="dsb"><h2 id="dsH">수리 완료 문자</h2><div class="dsm">' + body + '</div>' + foot + '</div>'; $('dsX').onclick = function () { if (!d.busy) dsShut(); }; $('dsX').disabled = d.sending; }
+  function dsLoad(d, acct) {
+    d.busy = false; d.sending = false; dsPut(d, '<div class="empty" role="status">문자를 만드는 중...</div>', dsFoot()); var n = d.n = (d.n || 0) + 1;
+    post({ a: 'ds_view', rk: d.p.key, acct: acct || undefined }).then(function (r) {
+      if (DS !== d || d.n !== n) return;
+      if (!r.ok) { if (r.net || r.why === 'stop' || !r.why) { dsPut(d, '<div class="note" role="status">' + esc(r.net ? r.error : '문자를 만들지 못했어요. 닫고 다시 눌러 주세요.') + '</div>', dsFoot()); return; } dsShut(); dsSet(d.p, { ok: false, st: r.why === 'phone' || r.why === 'name' || r.why === 'money' || r.why === 'review' ? 'stop' : r.why === 'hold' ? 'fail' : 'stop', error: r.error }); return; }
+      if (r.st && r.st !== 'fail') { dsShut(); dsSet(d.p, r.st === 'sent' ? { ok: true, at: r.at, by: r.by } : { ok: false, st: r.st, at: r.at, error: r.say }); return; }
+      d.v = r; dsDraw(d);
+    });
+  }
+  function dsDraw(d) {
+    var v = d.v; d.uid = 't' + uid(); d.busy = false; d.sending = false;
+    dsPut(d, (v.off ? '<div class="note" role="status">' + esc(v.off) + '</div>' : '') + (d.moved ? '<div class="note" role="status"><b>저장된 내용이 바뀌었어요.</b> 새 내용을 확인하고 보내 주세요.</div>' : '') +
+      '<div class="rc"><div class="rr"><span>받는 분</span><b>' + esc(v.name) + '</b></div><div class="rr"><span>전화번호</span><b style="font-size:19px">' + esc(v.tel) + '</b></div><div class="rr sm"><span>보내는 회사 번호</span><b>' + esc(v.from) + '</b></div><div class="rr sm"><span>' + esc([v.mc, v.day.slice(5).replace('-', '/') + ' 수리'].filter(Boolean).join(' · ')) + '</span></div></div>' +
+      '<div class="rc">' + v.money.map(function (m, i) { return '<div class="rr' + (i && i === v.money.length - 1 ? ' tot' : '') + '"><span>' + esc(m[0]) + '</span><b>' + esc(m[1]) + '</b></div>'; }).join('') + (v.unk ? '<div class="s">지난 거래 중 확인할 것이 있어요. 경리부가 따로 확인해요.</div>' : '') + '</div>' +
+      (v.accts.length ? '<div class="fd"><label>입금계좌</label>' + v.accts.map(function (a) { return '<button type="button" class="dsa' + (a.id === v.acct ? ' on' : '') + '" aria-pressed="' + (a.id === v.acct) + '" data-dsa="' + esc(a.id) + '"><b>' + esc(a.name) + '</b>' + esc(a.t) + '</button>'; }).join('') + '</div>' : '') +
+      '<div class="fd"><label>손님이 받는 글</label><div class="dst">' + esc(v.text) + '</div></div><div class="er" id="dsE" role="status"></div>',
+      dsFoot(v.off ? '' : '<button type="button" class="fb nx" id="dsGo">회사 번호로 보내기</button>'));
+    Array.prototype.forEach.call($('dsW').querySelectorAll('[data-dsa]'), function (b) { b.onclick = function () { if (d.busy || b.getAttribute('data-dsa') === v.acct) return; d.moved = false; dsLoad(d, b.getAttribute('data-dsa')); }; });
+    if ($('dsGo')) $('dsGo').onclick = function () { dsGo(d); };
+  }
+  function dsGo(d) {
+    if (d.busy) return; d.busy = d.sending = true; Array.prototype.forEach.call($('dsW').querySelectorAll('button'), function (b) { b.disabled = true; }); $('dsGo').textContent = '보내는 중...';
+    var p = d.p, id = d.uid; p.smsUid = id;
+    post({ a: 'ds_send', rk: p.key, acct: d.v.acct, h: d.v.h, t: d.v.t, uid: id }).then(function (r) {
+      if (!r.net) return r;   // 답이 끊김 → 보내지 말고 결과만 물음
+      return new Promise(function (y) { setTimeout(y, 6000); }).then(function () { return post({ a: 'ds_stat', rk: p.key, uid: id }); }).then(function (q) { return q.net || q.none || q.why || !q.st ? { ok: false, st: 'ask' } : q; });
+    }).then(function (r) {
+      if (r.st === 'changed' && r.view) { if (DS === d) { d.v = r.view; d.moved = true; dsDraw(d); } return; }
+      if (!r.ok && !r.st) { if (DS === d) { d.busy = d.sending = false; dsDraw(d); $('dsE').textContent = r.error || '문자가 보내지지 않았어요. 다시 확인해 주세요.'; } return; }
+      if (DS === d) dsShut(); dsSet(p, r);
+    });
+  }
+  function dsCheck(p, b) {   // 결과 확인 — 조회만
+    b.disabled = true; b.textContent = '확인하는 중...';
+    post({ a: 'ds_stat', rk: p.key, uid: p.smsUid || '' }).then(function (r) {
+      if (r.net) { toast(r.error); if (S.rp === p) draw(); return; }
+      var none = r.none && !r.st;   // 서버에 시도 기록이 없음 = 보내기가 시작되지 않음
+      if (none) { p.sms = null; if (S.tab === 'rep' && S.rp === p) draw(); toast('문자는 아직 안 보냈어요. 다시 보낼 수 있어요.'); return; }
+      if (r.none) { p.sms = null; if (S.tab === 'rep' && S.rp === p) { draw(); dsShow(p); } return; }
+      dsSet(p, r); if (dsAsk(p)) toast('아직 결과를 몰라요. 경리부에 알려 주세요.');
+    });
   }
 
   /* ───── 수리 사진 (RepairPhoto.gs) — 한 건 5장까지, 손님 거래명세서 링크에 보임 ───── */
