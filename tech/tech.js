@@ -1350,7 +1350,13 @@
     Array.prototype.forEach.call(m.querySelectorAll('[data-rp]'), function (b) { b.onclick = function () { rpOpen(b.getAttribute('data-rp')); }; });
     rpBind(m);
     var p1 = $('pushOn'), p2 = $('pushOn2'); if (p1) p1.onclick = pushOn; if (p2) p2.onclick = pushOn;
-    var o = $('out'); if (o) o.onclick = function () { if (!confirm('이 폰에서 로그아웃할까요?')) return; if (admin()) post({ a: 'ship_out' }); logout(); };   // 출고 알림도 이 폰으로는 그만
+    var o = $('out'); if (o) o.onclick = function () { if (!confirm('이 폰에서 로그아웃할까요?')) return; if (ls('ayt_name') !== '김기현') { logout(); return; }
+      var g = S.gen; o.disabled = true; o.textContent = '로그아웃하는 중...';   // 출고 알림도 이 폰으로는 그만 (ShipNotice.gs) — 됐는지 보고 나감
+      Promise.race([post({ a: 'ship_out' }), new Promise(function (y) { setTimeout(function () { y({ ok: false }); }, 12000); })]).then(function (r) {
+        if (g !== S.gen) return; if (r.ok || r.error === '알 수 없는 요청' || confirm('출고 알림 해제를 확인하지 못했어요.\n그래도 로그아웃할까요?\n\n[취소]를 누르고 다시 시도하거나, 나중에 다른 폰의 「출고 대기」에서 끌 수 있어요.')) { logout(); return; }
+        draw();
+      });
+    };
     var eg = $('eGo'); if (eg) { eg.onclick = errFind; $('eq').onkeydown = function (e) { if (e.key === 'Enter') errFind(); }; }
     var eb = $('eBack'); if (eb) eb.onclick = function () { S.errD = null; draw(); };
     Array.prototype.forEach.call(m.querySelectorAll('[data-ec]'), function (b) {
