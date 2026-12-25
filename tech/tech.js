@@ -35,7 +35,7 @@
     return fetch(API, { method: 'POST', body: JSON.stringify(body) }).then(function (r) { return r.json(); }).then(function (r) {
       if (r && r.badKey) { logout(); }
       return r;
-    }).catch(function () { return { ok: false, error: '연결이 안 됐어요. 신호를 확인하고 다시 해 주세요.' }; });
+    }).catch(function () { return { ok: false, net: true, error: '연결이 안 됐어요. 신호를 확인하고 다시 해 주세요.' }; });
   }
   function logout() { ls('ayt_ap', null); ls('ayt_role', null); ls('ayt_key', null); ls('ayt_at', null); ls('ayt_name', null); showLogin(); }
   function standalone() { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; }
@@ -750,18 +750,41 @@
     S.ap = null; draw();
     post({ a: 'appr_list', sess: ls('ayt_ap') }).then(function (r) {
       if (r.needPin) { ls('ayt_ap', null); S.ap = { needPin: true }; }
-      else { S.ap = r; if (r.ok) { S.apN = (r.wait || []).length + ((S.bk && S.bk.items) || []).length; drawNav(); } }
+      else { S.ap = r; if (r.ok) { S.apN = (r.wait || []).length + bankN(); drawNav(); } }
       if (S.tab === 'appr') draw();
     });
     loadBank();
   }
   /* 통장 입금 (BankIn.gs) — 농협 입금 문자 → 미수 후보 → [입금 처리] */
   function loadBank() {
-    post({ a: 'appr_bank', sess: ls('ayt_ap') }).then(function (r) { if (r.ok) { S.bk = r; S.apN = r.items.length + ((S.ap && S.ap.wait) || []).length; drawNav(); if (S.tab === 'appr') draw(); } });
+    post({ a: 'appr_bank', sess: ls('ayt_ap') }).then(function (r) { S.bkErr = !r.ok; if (!r.ok && S.bk && S.tab === 'appr') draw(); if (r.ok) { S.bk = r; if (!(S.bkH && S.bkH.busy)) S.bkH = null; S.apN = bankN() + ((S.ap && S.ap.wait) || []).length; drawNav(); if (S.tab === 'appr') draw(); } });
+  }
+  function bankN() { return S.bk && S.bk.ok ? S.bk.items.length + (S.bk.hold || []).length : 0; }
+  /* 저장하다 멈췄거나 나중에 지운 통장 입금 (서버 BankHold.gs) — 경리부 화면 「저장 확인 필요」 와 같은 글 · 같은 단추 */
+  function vHold(l) {
+    if (!l.length) return '';
+    return '<h2>🏦 저장 확인 필요 (' + l.length + ')</h2>' + l.map(function (x, i) {
+      var o = S.bkH && S.bkH.i === i ? S.bkH : null, v = o && o.v, h = '<div class="card" style="border-color:#f59e0b;border-left:5px solid #f59e0b"><div class="row"><span class="t" style="font-size:18px">' + won(x.all) + '원</span><span class="s">' + esc(String(x.when).slice(5, 16)) + '</span></div>' +
+        '<div class="m"><b>' + esc(x.name || '(이름 없음)') + '</b>' + (x.cust ? ' → <b>' + esc(x.cust) + '</b>' + (x.p4 ? ' (끝 ' + esc(x.p4) + ')' : '') : '') + ' · 통장 끝 ' + esc(x.a4) + '</div>' + (x.label && x.kind !== 'repair' ? '<div class="s">' + esc(x.label) + (x.sid ? ' · ' + esc(x.sid) : '') + '</div>' : '');
+      if (!v) return h + '<div class="note">' + (x.gone ? esc(x.gone) : '저장하다가 멈췄어요. 돈을 다시 넣지 말고 결과를 먼저 확인해 주세요.') + '</div><button class="b p" data-bhck="' + i + '"' + (o ? ' disabled' : '') + '>' + (o ? '확인하는 중...' : '결과 확인') + '</button></div>';
+      var ln = function (k, t) { return '<div class="row"><span class="s">' + k + '</span><b>' + t + '</b></div>'; }, w, B = [], t = '';
+      if (v.gone) { w = '이 통장 입금으로 넣었던 돈을 나중에 앱에서 지웠어요. 다른 손님 돈이면 「입금 넣기」로 그 손님에게 넣은 뒤 [이대로 두기]를 눌러 주세요. 이미 다시 넣었다면 그대로 두면 돼요.'; B = [['keep', '이대로 두기', 1]]; }
+      else if (v.st === 'half') { w = '앞서 저장하다 연결이 끊겼어요. 돈을 다시 넣지 말고 아래에서 이어서 저장해 주세요.'; B = [['go', '이어서 저장', 1]]; }
+      else if (v.st === 'none') { w = '앞서 저장하다 연결이 끊겼는데, 확인해 보니 들어간 돈이 없어요.'; B = [['back', '미처리로 돌리기', 1]]; }
+      else w = '자동으로 확인할 수 없어요. 돈을 다시 넣지 말고 클로드에게 이 화면을 보여 주세요. 여기서는 아무것도 바꾸지 않아요.';
+      if (v.amt !== v.all) t += ln('이번에 넣는 금액', won(v.amt) + '원');
+      if (v.rows && !v.gone) t += (v.st === 'bad' ? '' : ln('저장 확인된 금액', won(v.saved) + '원') + ln('아직 확인 안 된 금액', won(v.left) + '원')) + v.rows.map(function (r) { return ln(esc(r.d) + ' ' + esc(r.m), won(r.put) + '원 · ' + esc(r.s)); }).join('');
+      if (!v.rows && !v.gone && v.was) {
+        var n = v.now, sum = function (q) { return q ? won(q.p.reduce(function (s, p) { return s + p[2]; }, 0)) + '원' : '?'; }, two = function (k, a, b) { return ln(k, a === b ? a : a + ' → <span style="color:#b45309">' + b + '</span>'); };
+        t += '<div class="s">넣기 전 → 지금 (달라진 것만 화살표)</div>' + two('손님이 낸 돈 합계', sum(v.was), sum(n)) + ['고객 부담', '정부융자', '판매금융', '보조금'].map(function (k, j) { return v.was.m[j] || (n && n.m[j]) ? two(k, won(v.was.m[j]) + '원', n ? won(n.m[j]) + '원' : '?') : ''; }).join('') +
+          [['loan', '융자 들어옴'], ['yfin', '판매금융 들어옴'], ['subsidy', '보조금 들어옴']].map(function (k, j) { var g = function (q) { return !q ? '?' : q.f[k[0]] ? won(q.f[k[0]][1]) + '원' : '안 들어옴'; }; return v.was.m[j + 1] || (n && n.m[j + 1]) ? two(k[1], g(v.was), g(n)) : ''; }).join('');
+      }
+      return h + '<div class="note">' + w + '</div>' + t + (o.err ? '<div class="note" style="color:#b91c1c;font-weight:700">' + esc(o.err) + '</div>' : '') + (o.err ? '' : B.map(function (b) { return '<button class="b p" data-bhfix="' + i + '|' + b[0] + '"' + (o.busy ? ' disabled' : '') + '>' + (o.busy ? '처리하는 중...' : b[1]) + '</button>'; }).join('')) + '<button class="b" data-bhx="1"' + (o.busy ? ' disabled' : '') + '>닫기</button></div>';
+    }).join('');
   }
   function vBank() {
-    var r = S.bk; if (!r || !r.ok) return '';
-    var h = '';
+    var r = S.bk; if (!r || !r.ok) return S.bkErr ? '<div class="note">통장 입금을 못 읽었어요. 신호를 확인하고 이 화면을 다시 열어 주세요.</div>' : '';
+    var h = (S.bkErr ? '<div class="note">통장 입금을 새로 읽지 못했어요. 아래는 앞에 읽은 목록이에요. <button class="b" data-bhre="1">다시 읽기</button></div>' : '');
     if (r.items.length) h += '<h2>🏦 통장 입금 (' + r.items.length + ')</h2><label class="row" style="justify-content:flex-start;gap:8px;font-size:15px"><input type="checkbox" id="bkT"' + (S.bkThanks !== false ? ' checked' : '') + ' style="width:22px;height:22px"> 수리비 입금이면 감사 문자도 보내기 (회사 번호)</label>' + r.items.map(function (x, i) {
       var head = '<div class="row"><span class="t" style="font-size:18px">' + won(x.amt) + '원</span><span class="s">' + esc(String(x.when).slice(5, 16)) + '</span></div>' +
         '<div class="m"><b>' + esc(x.name || '(이름 없음)') + '</b> · ' + esc(x.acct) + ' 통장</div>';
@@ -873,7 +896,7 @@
       '<input class="in" id="apPin" type="password" inputmode="numeric" autocomplete="off" placeholder="승인 비밀번호"><button class="big" id="apGo">열기</button><div class="er" id="apEr"></div></div>';
     if (!r) return '<div class="empty">불러오는 중...</div>';
     if (!r.ok) return '<div class="empty">' + esc(r.error || '못 불러왔어요.') + '</div>';
-    var h = vPay() + vBank();
+    var h = (S.bk && S.bk.ok ? vHold(S.bk.hold || []) : '') + vPay() + vBank();
     if (!r.wait.length) h += '<div class="empty">승인 기다리는 일이 없어요. 👍</div>';
     else h += '<h2>승인 기다림 (' + r.wait.length + ')</h2>' + r.wait.map(function (x) {
       var pc = x.name === 'settle_apply';
@@ -1119,15 +1142,39 @@
         var v = b.getAttribute('data-bkok').split('|'), o = bankCand(Number(v[0]), Number(v[1]));
         var amt = o.x.amt;
         if (o.c.max && amt > o.c.max) {
-          var p = prompt('입금 ' + won(amt) + '원이 이 손님 남은 돈 ' + won(o.c.max) + '원보다 많아요.\n이 손님에게 넣을 금액을 확인해 주세요 (나머지는 그대로 남아요).', o.c.max);
+          var p = prompt('입금 ' + won(amt) + '원이 이 손님 남은 돈 ' + won(o.c.max) + '원보다 많아요.\n이 손님에게 넣을 금액을 확인해 주세요. 나머지는 앱에 남지 않으니 꼭 따로 적어 두세요.', o.c.max);
           if (p === null) return; amt = Number(String(p).replace(/[^0-9]/g, '')) || 0; if (!amt) return;
         } else if (!confirm(won(amt) + '원 → ' + o.c.label + '\n입금 처리할까요?')) return;
         b.disabled = true; toast('처리하는 중...');
         post({ a: 'appr_bank_apply', sess: ls('ayt_ap'), rn: o.x.rn, bk: o.x.key, c: o.c, amt: amt, thanks: S.bkThanks !== false }).then(function (r) {
-          toast(r.ok ? '입금 처리했어요. ' + (r.msg || '') + (r.sms ? ' · 감사 문자: ' + r.sms : '') : ('실패: ' + (r.error || ''))); S.bkF = null; loadBank();
+          if (r.net || r.unsure) { toast('결과를 확인해 주세요'); alert('입금 결과를 받지 못했어요.\n같은 돈을 다시 넣지 말고, 맨 위 「저장 확인 필요」의 [결과 확인]으로 확인해 주세요.\n거기에 없으면 이 화면을 다시 열어 통장 입금과 최근 입금 처리를 확인해 주세요.'); }
+          else toast(r.ok ? '입금 처리했어요. ' + (r.msg || '') + (r.sms ? ' · 감사 문자: ' + r.sms : '') : ('저장 안 됨: ' + (r.error || '')));
+          S.bkF = null; loadBank();
         });
       };
     });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-bhck]'), function (b) {
+      b.onclick = function () {
+        var i = Number(b.getAttribute('data-bhck')), x = S.bk.hold[i], o = S.bkH = { i: i, busy: true }; draw();
+        post({ a: 'appr_bank_check', sess: ls('ayt_ap'), rn: x.rn, bk: x.key }).then(function (r) {
+          if (S.bkH !== o) return; o.busy = false;
+          if (!r.ok || r.done) { S.bkH = null; toast(r.ok ? r.msg : (r.error || '확인하지 못했어요. 다시 눌러 주세요.')); if (r.ok) loadBank(); else draw(); return; }
+          o.v = r.view; draw();
+        });
+      };
+    });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-bhfix]'), function (b) {
+      b.onclick = function () {
+        var a = b.getAttribute('data-bhfix').split('|'), o = S.bkH; if (!o || o.busy) return; o.busy = true; draw();
+        post({ a: 'appr_bank_fix', sess: ls('ayt_ap'), rn: o.v.rn, bk: o.v.key, id: o.v.id, how: a[1] }).then(function (r) {
+          if (S.bkH !== o) return; o.busy = false;
+          if (r.ok) { S.bkH = null; toast(r.msg || '정리했어요.'); loadBank(); return; }
+          o.err = r.net ? '결과를 받지 못했어요. 닫고 [결과 확인]을 다시 눌러 주세요.' : (r.error || '정리하지 못했어요.'); draw();
+        });
+      };
+    });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-bhx]'), function (b) { b.onclick = function () { S.bkH = null; draw(); }; });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-bhre]'), function (b) { b.onclick = function () { b.disabled = true; loadBank(); }; });
     Array.prototype.forEach.call(m.querySelectorAll('[data-bkfind]'), function (b) {
       b.onclick = function () {
         var i = Number(b.getAttribute('data-bkfind')), x = S.bk.items[i], q = $('bkq' + i).value.trim();
